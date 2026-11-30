@@ -8,4 +8,4 @@
 
 ### Dependencies
 
-- Refresh the vcpkg baseline (#181, #182, #183, #184) to `277978ad2eddc3b05ecf288dcd33071968cd2f79`. Resolved ports are unchanged: gtest 1.18.0, vcpkg-cmake 2026-11-09, and vcpkg-cmake-config 2026-07-21.
+- Refresh the vcpkg baseline (#181, #182, #183, #184, #186, #187, #188) to `bbce5bf199a8c7d91822219515cb6c937ad98e39`. Resolved ports are unchanged: gtest 1.18.0, vcpkg-cmake 2026-11-09, and vcpkg-cmake-config 2026-07-21.
