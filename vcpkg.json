@@ -1,9 +1,9 @@
 {
   "name": "celero",
-  "version": "2.10.0",
+  "version": "2.11.1",
   "dependencies": [
     "gtest"
   ],
   "description": "Celero is a C++ micro-benchmarking library to measure the performance of C++ code.",
-  "builtin-baseline": "7066011e27c97dbcfff739be2b69b592a41fc74a"
+  "builtin-baseline": "aa51188912cc6622d21fef9663697914f94e2855"
 }

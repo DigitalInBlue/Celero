@@ -143,7 +143,7 @@ macro(CeleroSetDefaultCompilerOptions)
 endmacro()
 
 # Project Name
-PROJECT(celero)
+PROJECT(celero VERSION 2.11.1)
 
 include(CheckFunctionExists)
 include(CheckCXXSourceCompiles)
@@ -169,6 +169,7 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 #
 
 set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(CMAKE_DEBUG_POSTFIX          "-d" CACHE STRING "add a postfix, usually d on windows")
@@ -264,6 +265,9 @@ target_include_directories(${PROJECT_NAME} PUBLIC
 	$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 
+# At least C++14 for dependents. A consumer may compile as a newer standard.
+target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_14)
+
 # ---------------------------------------------------------------------------
 # Install and exports
 # ---------------------------------------------------------------------------
@@ -304,6 +308,7 @@ add_subdirectory(experiments)
 
 if(CELERO_ENABLE_TESTS)
 	set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+	enable_testing()
 	add_subdirectory(test)
 endif()
 

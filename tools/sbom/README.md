@@ -44,9 +44,17 @@ CI runs when it checks them. Commit the result.
 
 `--pinned` is what makes the committed documents stable: it pins Celero's
 provenance to `v<version>` rather than the `HEAD` commit, and the SPDX `created`
-timestamp to the commit that last modified `vcpkg.json`. The output therefore
-depends only on the version and the resolved dependency set — it does not change
-when unrelated commits land, so the freshness check flags real changes only.
+timestamp to the reproducible-builds epoch (`1970-01-01T00:00:00Z`) rather than
+a git commit time. Squash-merging a release rewrites commit timestamps, so a
+`created` value taken from `git log` changes on every release even when the
+dependency set does not. The output therefore depends only on the version and
+the resolved dependency set — it does not change when unrelated commits land.
+
+CI's freshness check also normalizes `creationInfo.created` and any UUID in
+`documentNamespace` before comparing. Those fields are not part of the
+inventory. A change to a package, version, checksum, license, or relationship
+still fails the check. A commit SHA in the namespace is not stripped: that is
+the provenance of an unpinned document, and committing one should fail.
 
 For ad-hoc generation, `--flavor`, `--triplet`, `--reference`, `--timestamp` and
 `--output-dir` are all available; a library document needs nothing but a triplet
@@ -98,9 +106,10 @@ to `vcpkg.json`, add it to `PORT_SCOPE` as well.
 **Output is reproducible.** Without `--pinned`, the SPDX `created` timestamp
 defaults to `SOURCE_DATE_EPOCH` and falls back to the `HEAD` commit time, so
 regenerating from the same commit is byte-identical. With `--pinned` the output
-carries no `HEAD`-dependent field at all and is byte-identical even when
-generated outside a git checkout, which is what makes the committed copies
-diffable in CI.
+carries no `HEAD`-dependent field at all — `created` is the reproducible-builds
+epoch, not `SOURCE_DATE_EPOCH` and not a commit time — and is byte-identical
+even when generated outside a git checkout. That is what makes the committed
+copies diffable in CI after a squash merge.
 
 ## Validation
 
@@ -108,8 +117,8 @@ CI validates every document against the reference SPDX toolkit and fails the
 build on any finding:
 
 ```sh
-python -m pip install "spdx-tools==0.8.3"
-pyspdxtools -i sbom/celero-2.10.0-source.spdx.json
+python -m pip install "spdx-tools==0.8.5"
+pyspdxtools -i sbom/celero-2.11.1-source.spdx.json
 ```
 
 ## Maintenance
