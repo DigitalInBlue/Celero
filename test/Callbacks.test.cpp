@@ -56,19 +56,20 @@ TEST(Callbacks, ExperimentCompleteInvalidInput)
 	// Test experiment completion with invalid input
 	EXPECT_NO_THROW(celero::impl::ExperimentComplete(nullptr));
 
-	// Set up a valid function and check for non-null input
-	auto armed = std::make_shared<bool>(true);
-	std::function<void(std::shared_ptr<celero::Experiment>)> validFunction = [armed](std::shared_ptr<celero::Experiment> exp)
+	// Callbacks are process-global and cannot be removed, so this one must not
+	// fail when a later test delivers a real experiment.
+	auto sawNull = std::make_shared<bool>(false);
+	std::function<void(std::shared_ptr<celero::Experiment>)> validFunction = [sawNull](std::shared_ptr<celero::Experiment> exp)
 	{
-		if(*armed)
+		if(exp == nullptr)
 		{
-			EXPECT_TRUE(exp == nullptr); // Expected to be null
+			*sawNull = true;
 		}
 	};
 
 	celero::AddExperimentCompleteFunction(validFunction);
-	EXPECT_NO_THROW(celero::impl::ExperimentComplete(nullptr)); // Trigger with null
-	*armed = false;
+	EXPECT_NO_THROW(celero::impl::ExperimentComplete(nullptr));
+	EXPECT_TRUE(*sawNull);
 }
 
 TEST(Callbacks, ExperimentResultCompleteInvalidInput)
@@ -76,17 +77,16 @@ TEST(Callbacks, ExperimentResultCompleteInvalidInput)
 	// Test result completion with invalid input
 	EXPECT_NO_THROW(celero::impl::ExperimentResultComplete(nullptr));
 
-	// Set up a valid function and check for non-null input
-	auto armed = std::make_shared<bool>(true);
-	std::function<void(std::shared_ptr<celero::ExperimentResult>)> validFunction = [armed](std::shared_ptr<celero::ExperimentResult> res)
+	auto sawNull = std::make_shared<bool>(false);
+	std::function<void(std::shared_ptr<celero::ExperimentResult>)> validFunction = [sawNull](std::shared_ptr<celero::ExperimentResult> res)
 	{
-		if(*armed)
+		if(res == nullptr)
 		{
-			EXPECT_TRUE(res == nullptr); // Expected to be null
+			*sawNull = true;
 		}
 	};
 
 	celero::AddExperimentResultCompleteFunction(validFunction);
-	EXPECT_NO_THROW(celero::impl::ExperimentResultComplete(nullptr)); // Trigger with null
-	*armed = false;
+	EXPECT_NO_THROW(celero::impl::ExperimentResultComplete(nullptr));
+	EXPECT_TRUE(*sawNull);
 }

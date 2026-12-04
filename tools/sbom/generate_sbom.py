@@ -35,22 +35,29 @@ Dependency facts are read from vcpkg's own per-port `vcpkg.spdx.json` output
 rather than re-derived, so resolved versions, upstream URLs and source
 checksums come straight from the tool that performed the resolution.
 
-The `created` timestamp defaults to the HEAD commit time (or SOURCE_DATE_EPOCH
-when set) so that regenerating from the same commit yields a byte-identical
-document.
+Without ``--pinned``, the ``created`` timestamp defaults to SOURCE_DATE_EPOCH
+or the HEAD commit time, so regenerating from the same commit is
+byte-identical. ``--pinned`` does not use a commit timestamp: squash-merging
+a release rewrites it, and the committed documents would then fail CI on every
+release even though the inventory had not changed. Pinned documents record the
+reproducible-builds epoch instead, and the freshness check additionally
+ignores ``creationInfo.created`` and UUIDs in ``documentNamespace``.
 """
 
 import argparse
+import copy
+import difflib
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-GENERATOR_VERSION = "1.2.0"
+GENERATOR_VERSION = "1.2.1"
 
 PROJECT_NAME = "celero"
 PROJECT_HOMEPAGE = "https://github.com/DigitalInBlue/Celero"
@@ -61,6 +68,21 @@ PROJECT_SUPPLIER = "Person: John Farrier"
 PROJECT_DESCRIPTION = "Celero is a C++ micro-benchmarking library to measure the performance of C++ code."
 
 SPDX_TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+# Pinned documents are committed and regenerated in CI. A git commit timestamp
+# cannot be that `created` value: squash-merging the pull request that updated
+# vcpkg.json rewrites the commit, so the document generated on the branch would
+# never match the one CI builds from master. The reproducible-builds epoch is a
+# pure constant, independent of the clock, the environment, and git.
+PINNED_CREATED = "1970-01-01T00:00:00Z"
+
+# SPDX document namespaces are sometimes made unique with a random UUID. That
+# is not part of the inventory. Commit SHAs are deliberately not stripped:
+# an unpinned document records one as its provenance, and that should fail
+# the freshness check.
+NAMESPACE_UUID_RE = re.compile(
+	r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
 
 # Triplets for which a library SBOM is published, matching the platforms built
 # by .github/workflows/cmake-multi-platform.yml.  Used when --pinned is given
@@ -252,6 +274,184 @@ def resolve_timestamp(explicit, project_root):
 			pass
 
 	return datetime.now(timezone.utc).strftime(SPDX_TIME_FORMAT)
+
+
+def resolve_pinned_timestamp(explicit):
+	"""Timestamp for a document that is committed and checked in CI.
+
+	An explicit ``--timestamp`` is honored. Otherwise the reproducible-builds
+	epoch is used, never ``SOURCE_DATE_EPOCH`` and never ``git log``: both can
+	differ between the checkout that wrote the file and the one that verifies
+	it, and a squash merge always rewrites the commit timestamp.
+	"""
+	if explicit:
+		return explicit
+	return PINNED_CREATED
+
+
+def normalize_volatile_fields(document):
+	"""Copy an SPDX document with non-inventory fields canonicalized.
+
+	``creationInfo.created`` and UUIDs inside ``documentNamespace`` are not
+	package content. Everything else — packages, checksums, relationships,
+	licenses, the namespace aside from UUIDs — is left unchanged so a real
+	inventory drift still compares unequal.
+	"""
+	normalized = copy.deepcopy(document)
+	creation = normalized.get("creationInfo")
+	if isinstance(creation, dict) and "created" in creation:
+		creation["created"] = PINNED_CREATED
+	namespace = normalized.get("documentNamespace")
+	if isinstance(namespace, str):
+		normalized["documentNamespace"] = NAMESPACE_UUID_RE.sub(
+			"00000000-0000-0000-0000-000000000000", namespace
+		)
+	return normalized
+
+
+def canonical_text(document):
+	"""Stable JSON text of an SPDX document after volatile fields are normalized."""
+	return json.dumps(normalize_volatile_fields(document), indent=2, sort_keys=True) + "\n"
+
+
+def _directory_files(root):
+	return sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
+
+
+def compare_sbom_directories(committed, regenerated, quiet=False):
+	"""Return 0 when the inventories match, 1 when they do not.
+
+	Volatile fields are normalized first. A difference in any other field,
+	or a different set of files, fails the check.
+	"""
+	committed = Path(committed)
+	regenerated = Path(regenerated)
+	if not committed.is_dir():
+		raise GeneratorError("Committed SBOM directory does not exist: {}".format(committed))
+	if not regenerated.is_dir():
+		raise GeneratorError("Regenerated SBOM directory does not exist: {}".format(regenerated))
+
+	left_names = _directory_files(committed)
+	right_names = _directory_files(regenerated)
+	failed = False
+	if left_names != right_names:
+		failed = True
+		if not quiet:
+			print("SBOM filenames differ.", file=sys.stderr)
+			print("  committed:   {}".format(", ".join(left_names) or "(none)"), file=sys.stderr)
+			print("  regenerated: {}".format(", ".join(right_names) or "(none)"), file=sys.stderr)
+
+	for name in left_names:
+		if name not in right_names:
+			continue
+		left_path = committed / name
+		right_path = regenerated / name
+		if name.endswith(".spdx.json"):
+			try:
+				left_document = json.loads(left_path.read_text(encoding="utf-8"))
+				right_document = json.loads(right_path.read_text(encoding="utf-8"))
+			except json.JSONDecodeError as error:
+				raise GeneratorError("Invalid SPDX JSON in {}: {}".format(name, error))
+			left_text = canonical_text(left_document)
+			right_text = canonical_text(right_document)
+		else:
+			left_text = left_path.read_bytes().decode("utf-8", errors="replace")
+			right_text = right_path.read_bytes().decode("utf-8", errors="replace")
+		if left_text == right_text:
+			continue
+		failed = True
+		if quiet:
+			continue
+		diff = difflib.unified_diff(
+			left_text.splitlines(keepends=True),
+			right_text.splitlines(keepends=True),
+			fromfile="committed/{}".format(name),
+			tofile="regenerated/{}".format(name),
+		)
+		sys.stdout.writelines(diff)
+		if not left_text.endswith("\n") or not right_text.endswith("\n"):
+			sys.stdout.write("\n")
+
+	if failed:
+		if not quiet:
+			print(
+				"::error::The SBOMs committed under sbom/ do not match a fresh --pinned generation.",
+				file=sys.stderr,
+			)
+			print(
+				"Volatile fields (creationInfo.created, documentNamespace UUIDs) are ignored;",
+				file=sys.stderr,
+			)
+			print("this difference is in the inventory. Regenerate and commit with:", file=sys.stderr)
+			print("    python tools/sbom/generate_sbom.py --pinned", file=sys.stderr)
+		return 1
+
+	if not quiet:
+		print("Committed SBOMs are current.")
+	return 0
+
+
+def self_test():
+	"""Lock the freshness check: volatile fields match, inventory drift does not."""
+	base = {
+		"spdxVersion": "SPDX-2.3",
+		"name": "celero-2.11.1-source",
+		"documentNamespace": "https://github.com/DigitalInBlue/Celero/spdxdocs/celero/source/2.11.1-v2.11.1",
+		"creationInfo": {
+			"created": "2026-11-30T13:58:31Z",
+			"creators": ["Tool: celero-sbom-generator-{}".format(GENERATOR_VERSION)],
+		},
+		"packages": [
+			{"SPDXID": "SPDXRef-Package-celero", "name": "celero", "versionInfo": "2.11.1"}
+		],
+	}
+
+	def compare_docs(left_document, right_document):
+		with tempfile.TemporaryDirectory() as directory:
+			root = Path(directory)
+			committed = root / "committed"
+			regenerated = root / "regenerated"
+			committed.mkdir()
+			regenerated.mkdir()
+			(committed / "sample.spdx.json").write_text(
+				json.dumps(left_document, indent=2) + "\n", encoding="utf-8"
+			)
+			(regenerated / "sample.spdx.json").write_text(
+				json.dumps(right_document, indent=2) + "\n", encoding="utf-8"
+			)
+			return compare_sbom_directories(committed, regenerated, quiet=True)
+
+	same_clock = copy.deepcopy(base)
+	same_clock["creationInfo"]["created"] = "2026-11-30T15:12:38Z"
+	if compare_docs(base, same_clock) != 0:
+		raise GeneratorError("self-test: a created-timestamp difference was treated as inventory drift.")
+
+	left_uuid = copy.deepcopy(base)
+	right_uuid = copy.deepcopy(base)
+	left_uuid["documentNamespace"] += "-11111111-1111-4111-8111-111111111111"
+	right_uuid["documentNamespace"] += "-22222222-2222-4222-8222-222222222222"
+	if compare_docs(left_uuid, right_uuid) != 0:
+		raise GeneratorError("self-test: a documentNamespace UUID difference was treated as inventory drift.")
+
+	drift = copy.deepcopy(base)
+	drift["packages"][0]["versionInfo"] = "9.9.9"
+	if compare_docs(base, drift) == 0:
+		raise GeneratorError("self-test: a package version change was ignored.")
+
+	left_sha = copy.deepcopy(base)
+	right_sha = copy.deepcopy(base)
+	left_sha["documentNamespace"] += "-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	right_sha["documentNamespace"] += "-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	if compare_docs(left_sha, right_sha) == 0:
+		raise GeneratorError("self-test: a commit SHA in documentNamespace was ignored.")
+
+	if resolve_pinned_timestamp(None) != PINNED_CREATED:
+		raise GeneratorError("self-test: pinned timestamp is not the reproducible-builds epoch.")
+	if resolve_pinned_timestamp("2020-01-02T03:04:05Z") != "2020-01-02T03:04:05Z":
+		raise GeneratorError("self-test: an explicit --timestamp was not honored.")
+
+	print("SBOM self-test passed.")
+	return 0
 
 
 def sha256_file(path):
@@ -623,7 +823,9 @@ def build_document(name, namespace, timestamp, packages, relationships, extracte
 			"comment": (
 				"Generated by tools/sbom/generate_sbom.py. Dependency versions, upstream URLs and "
 				"source checksums are read from vcpkg's per-port SPDX output; vendored third-party "
-				"headers are declared explicitly and hashed from their canonical repository content."
+				"headers are declared explicitly and hashed from their canonical repository content. "
+				"Pinned documents record the reproducible-builds epoch as their created time so the "
+				"value does not follow a git commit timestamp, which squash merges rewrite."
 			),
 		},
 		"documentDescribes": ["SPDXRef-Package-celero"],
@@ -801,7 +1003,11 @@ def parse_args(argv):
 	parser.add_argument(
 		"--timestamp",
 		default=None,
-		help="SPDX creation timestamp. Defaults to SOURCE_DATE_EPOCH or the HEAD commit time.",
+		help=(
+			"SPDX creation timestamp. Without --pinned, defaults to SOURCE_DATE_EPOCH or the HEAD "
+			"commit time. With --pinned, defaults to the reproducible-builds epoch so the document "
+			"does not depend on a commit timestamp."
+		),
 	)
 	parser.add_argument(
 		"--reference",
@@ -809,7 +1015,7 @@ def parse_args(argv):
 		help=(
 			"Git reference recorded as Celero's provenance in downloadLocation, the package URL and "
 			"the document namespace. Defaults to the HEAD commit SHA, which is right for a document "
-			"built from a working tree. Pass a tag (e.g. v2.10.0) for documents that are committed "
+			"built from a working tree. Pass a tag (e.g. v2.11.1) for documents that are committed "
 			"to the repository or attached to a release, so they pin the release rather than a "
 			"commit that moves."
 		),
@@ -819,10 +1025,26 @@ def parse_args(argv):
 		action="store_true",
 		help=(
 			"Produce the committed/release form of the documents: pin --reference to v<version> and "
-			"--timestamp to the commit that last modified vcpkg.json. Output then depends only on "
-			"the version and the resolved dependency set, so the documents under sbom/ stay "
-			"byte-stable across unrelated commits. This is the form checked into the repository."
+			"--timestamp to the reproducible-builds epoch (1970-01-01T00:00:00Z), not to a git "
+			"commit time. Squash merges rewrite commit timestamps, so a commit-derived created "
+			"value would change on every release. Output then depends only on the version and the "
+			"resolved dependency set. This is the form checked into the repository."
 		),
+	)
+	parser.add_argument(
+		"--compare",
+		nargs=2,
+		metavar=("COMMITTED", "REGENERATED"),
+		help=(
+			"Compare two SBOM directories and exit. creationInfo.created and UUIDs in "
+			"documentNamespace are normalized first. Any other difference, including package "
+			"versions, checksums, licenses, and relationships, fails the check."
+		),
+	)
+	parser.add_argument(
+		"--self-test",
+		action="store_true",
+		help="Run the built-in checks for pinned timestamps and volatile-field comparison.",
 	)
 	parser.add_argument(
 		"--allow-missing-vcpkg",
@@ -838,6 +1060,11 @@ def parse_args(argv):
 def main(argv=None):
 	args = parse_args(argv)
 
+	if args.self_test:
+		return self_test()
+	if args.compare:
+		return compare_sbom_directories(args.compare[0], args.compare[1])
+
 	project_root = Path(args.project_root).resolve()
 	output_dir = Path(args.output_dir).resolve() if args.output_dir else project_root / "sbom"
 
@@ -847,16 +1074,7 @@ def main(argv=None):
 
 	if args.pinned:
 		reference = args.reference or "v{}".format(version)
-		if args.timestamp:
-			timestamp = args.timestamp
-		else:
-			epoch = run_git(project_root, "log", "-1", "--format=%ct", "--", "vcpkg.json")
-			if epoch is None:
-				raise GeneratorError(
-					"--pinned needs the commit date of vcpkg.json, which requires a git checkout. "
-					"Pass --timestamp explicitly when generating outside a repository."
-				)
-			timestamp = datetime.fromtimestamp(int(epoch), timezone.utc).strftime(SPDX_TIME_FORMAT)
+		timestamp = resolve_pinned_timestamp(args.timestamp)
 	else:
 		reference = args.reference or commit or "v{}".format(version)
 		timestamp = resolve_timestamp(args.timestamp, project_root)

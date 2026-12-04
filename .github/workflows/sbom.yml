@@ -13,28 +13,40 @@ permissions:
   contents: read
 
 env:
-  SPDX_TOOLS_VERSION: "0.8.3"
+  SPDX_TOOLS_VERSION: "0.8.5"
 
 jobs:
   # The SBOMs under sbom/ are committed, so the job of CI is to prove they are
-  # still true: regenerate them and fail if the result differs.  Generation is
-  # deterministic (see --pinned), so any difference is a real change in the
-  # dependency set, not timestamp noise.
+  # still true: regenerate them and fail if the inventory differs.  --pinned
+  # records the reproducible-builds epoch instead of a git commit time, because
+  # squash merges rewrite commit timestamps.  The comparison also ignores
+  # creationInfo.created and UUIDs in documentNamespace, and still fails when
+  # packages, checksums, licenses, or relationships drift.
   verify:
     name: Verify committed SBOMs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          # --pinned derives its timestamp from the commit that last modified
-          # vcpkg.json, so the full history is required.
-          fetch-depth: 0
+
+      # Checkout the same commit as builtin-baseline. The action's default is the
+      # latest vcpkg release, which does not contain newer port versions.
+      - name: Read vcpkg baseline
+        id: vcpkg-baseline
+        shell: bash
+        run: |
+          baseline=$(sed -n 's/.*"builtin-baseline"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{40\}\)".*/\1/p' vcpkg.json)
+          if [ -z "$baseline" ]; then
+            echo "::error::vcpkg.json builtin-baseline must be a 40-character commit."
+            exit 1
+          fi
+          echo "revision=$baseline" >> "$GITHUB_OUTPUT"
 
       - name: Setup vcpkg
         id: vcpkg
         uses: johnwason/vcpkg-action@v8
         with:
           manifest-dir: ${{ github.workspace }}
+          revision: ${{ steps.vcpkg-baseline.outputs.revision }}
           triplet: x64-linux
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
@@ -53,7 +65,11 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.15"
+
+      - name: Check SBOM comparison
+        shell: bash
+        run: python tools/sbom/generate_sbom.py --self-test
 
       # vcpkg-action installs with --x-install-root=<workspace>/vcpkg/installed,
       # which is none of the locations the generator auto-discovers, so the
@@ -65,16 +81,12 @@ jobs:
             --vcpkg-installed "${{ github.workspace }}/vcpkg/installed" \
             --output-dir sbom-regenerated
 
+      # Normalized compare: creationInfo.created and documentNamespace UUIDs are
+      # not inventory. A package, checksum, license, or relationship change still
+      # fails the job.
       - name: Compare against committed SBOMs
         shell: bash
-        run: |
-          if ! diff -ru sbom sbom-regenerated; then
-            echo "::error::The SBOMs committed under sbom/ are out of date."
-            echo "Regenerate and commit them with:"
-            echo "    python tools/sbom/generate_sbom.py --pinned"
-            exit 1
-          fi
-          echo "Committed SBOMs are current."
+        run: python tools/sbom/generate_sbom.py --compare sbom sbom-regenerated
 
       - name: Validate SBOMs
         shell: bash
