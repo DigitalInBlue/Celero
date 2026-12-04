@@ -37,22 +37,32 @@ using namespace celero;
 ///
 /// A local function to figure out how many iterations and samples are required when the user doesn't specify any.
 ///
+/// Defaults the owning experiment's sample count when it is 0. Calibrates the iteration count of this result only when
+/// its problem space requests automatic iterations (Iterations == 0). Explicit iteration counts and the experiment's
+/// iteration setting are not modified.
+///
 bool AdjustSampleAndIterationSize(std::shared_ptr<celero::ExperimentResult> r)
 {
-	if((r->getExperiment()->getSamples() == 0) || (r->getExperiment()->getIterations() == 0))
+	auto experiment = r->getExperiment();
+
+	if(experiment->getSamples() == 0)
+	{
+		experiment->setSamples(30);
+	}
+
+	if(r->getProblemSpaceIterations() == 0)
 	{
 		// The smallest test should take at least 10x as long as our timer's resolution.
 		// I chose "2x" arbitrarily.
 		const auto minTestTime = static_cast<int64_t>(celero::timer::CachePerformanceFrequency(true) * 1e6) * 2;
 
-		// Compute a good number to use for iterations and set the sample size to 30.
-		auto test = r->getExperiment()->getFactory()->Create();
+		auto test = experiment->getFactory()->Create();
 		auto testTime = int64_t(0);
 		auto testIterations = int64_t(1);
 
 		while(testTime < minTestTime)
 		{
-			const auto runResult = RunAndCatchExc(*test, r->getExperiment()->getThreads(), testIterations, r->getProblemSpace());
+			const auto runResult = RunAndCatchExc(*test, experiment->getThreads(), testIterations, r->getProblemSpace());
 
 			if(runResult.first == false)
 			{
@@ -68,20 +78,9 @@ bool AdjustSampleAndIterationSize(std::shared_ptr<celero::ExperimentResult> r)
 		}
 
 		const auto iterations = static_cast<uint64_t>(std::max(static_cast<double>(testIterations), 1000000.0 / testTime));
-		auto experiment = r->getExperiment();
-
-		if(experiment->getIterations() == 0)
-		{
-			experiment->setIterations(std::max(iterations, uint64_t(30)));
-		}
-
-		if(experiment->getSamples() == 0)
-		{
-			experiment->setSamples(30);
-		}
 
 		auto ps = r->getProblemSpace();
-		ps->Iterations = iterations;
+		ps->Iterations = static_cast<int64_t>(iterations);
 		r->setProblemSpaceValue(ps, r->getProblemSpaceValueScale());
 	}
 
