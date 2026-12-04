@@ -57,13 +57,18 @@ TEST(Callbacks, ExperimentCompleteInvalidInput)
 	EXPECT_NO_THROW(celero::impl::ExperimentComplete(nullptr));
 
 	// Set up a valid function and check for non-null input
-	std::function<void(std::shared_ptr<celero::Experiment>)> validFunction = [](std::shared_ptr<celero::Experiment> exp)
+	auto armed = std::make_shared<bool>(true);
+	std::function<void(std::shared_ptr<celero::Experiment>)> validFunction = [armed](std::shared_ptr<celero::Experiment> exp)
 	{
-		EXPECT_TRUE(exp == nullptr); // Expected to be null
+		if(*armed)
+		{
+			EXPECT_TRUE(exp == nullptr); // Expected to be null
+		}
 	};
 
 	celero::AddExperimentCompleteFunction(validFunction);
 	EXPECT_NO_THROW(celero::impl::ExperimentComplete(nullptr)); // Trigger with null
+	*armed = false;
 }
 
 TEST(Callbacks, ExperimentResultCompleteInvalidInput)
@@ -72,11 +77,16 @@ TEST(Callbacks, ExperimentResultCompleteInvalidInput)
 	EXPECT_NO_THROW(celero::impl::ExperimentResultComplete(nullptr));
 
 	// Set up a valid function and check for non-null input
-	std::function<void(std::shared_ptr<celero::ExperimentResult>)> validFunction = [](std::shared_ptr<celero::ExperimentResult> res)
+	auto armed = std::make_shared<bool>(true);
+	std::function<void(std::shared_ptr<celero::ExperimentResult>)> validFunction = [armed](std::shared_ptr<celero::ExperimentResult> res)
 	{
-		EXPECT_TRUE(res == nullptr); // Expected to be null
+		if(*armed)
+		{
+			EXPECT_TRUE(res == nullptr); // Expected to be null
+		}
 	};
 
 	celero::AddExperimentResultCompleteFunction(validFunction);
 	EXPECT_NO_THROW(celero::impl::ExperimentResultComplete(nullptr)); // Trigger with null
+	*armed = false;
 }
