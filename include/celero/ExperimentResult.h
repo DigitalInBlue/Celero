@@ -23,7 +23,9 @@
 #include <celero/Statistics.h>
 #include <celero/TestFixture.h>
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace celero
 {
@@ -86,6 +88,13 @@ namespace celero
 		/// Adds a run time sample during experiment execution.
 		///
 		void addRunTimeSample(const uint64_t x);
+
+		///
+		/// Gets every recorded run time sample, in microseconds, in the order recorded.
+		///
+		/// Each sample is the total time of getProblemSpaceIterations() iterations. The unrecorded warm-up pass is excluded.
+		///
+		const std::vector<int64_t>& getRunTimeSamples() const;
 
 		///
 		/// Adds a memory sample during experiment execution.

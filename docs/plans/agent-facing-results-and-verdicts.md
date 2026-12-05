@@ -108,7 +108,7 @@ Commands use `<build>` for a CMake build tree configured with `-DCMAKE_TOOLCHAIN
 - [x] **1. Exit status and run-level error accounting**
   - Change: `include/celero/Celero.h`: `int Run(int, char**)`, the three-argument overload from decision 10 (it may record the build type now and emit it in task 5), the `CELERO_BENCHMARK_BUILD_TYPE` macro, and `CELERO_MAIN` returning `celero::Run(argc, argv, CELERO_BENCHMARK_BUILD_TYPE)`. `src/Celero.cpp`: the status accumulator (decisions 1-2), with an unknown group returning `1` and a selected group without a baseline counted as `2`. Exit code `4` is wired in task 4.
   - Verify: new tests in `test/Celero.test.cpp` using `RunCelero` (returning `int`) for A1 (exit code only), A2 (exit code), A8 and A10 (exit code). `cmake --build <build> --config Debug` then `<build>/Debug/celero-test.exe --gtest_filter=Celero.*` passes. The executables under `experiments/` still compile with `-DCELERO_ENABLE_EXPERIMENTS=ON`.
-- [ ] **2. Raw sample retention and quantiles**
+- [x] **2. Raw sample retention and quantiles**
   - Change: `src/ExperimentResult.cpp` and `include/celero/ExperimentResult.h`: `getRunTimeSamples()` (decision 3). New `include/celero/Comparison.h` and `src/Comparison.cpp` containing `Quantile` (decision 5). Add both files to `CMakeLists.txt:194-244` and a new `test/Comparison.test.cpp` to `test/CMakeLists.txt`.
   - Verify: `ExperimentResult` test: three `addRunTimeSample` calls are returned in order. `Quantile` tests:
     - `{1,2,3,4}` at q = 0.5 gives 2.5, and at q = 0.25 gives 1.75.

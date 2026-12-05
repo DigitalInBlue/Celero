@@ -196,6 +196,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 	include/celero/Callbacks.h
 	include/celero/Celero.h
 	include/celero/CommandLine.h
+	include/celero/Comparison.h
 	include/celero/Console.h
 	include/celero/Distribution.h
 	include/celero/Exceptions.h
@@ -226,6 +227,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 	src/Benchmark.cpp
 	src/Callbacks.cpp
 	src/Celero.cpp
+	src/Comparison.cpp
 	src/Console.cpp
 	src/Distribution.cpp
 	src/Exceptions.cpp

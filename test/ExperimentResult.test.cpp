@@ -17,6 +17,20 @@ TEST(ExperimentResult, getProblemSpaceIterationsNullSafe)
 	EXPECT_EQ(uint64_t{0}, result.getProblemSpaceIterations());
 }
 
+TEST(ExperimentResult, getRunTimeSamplesReturnsSamplesInRecordedOrder)
+{
+	celero::ExperimentResult result(nullptr);
+	EXPECT_TRUE(result.getRunTimeSamples().empty());
+
+	result.addRunTimeSample(30);
+	result.addRunTimeSample(10);
+	result.addRunTimeSample(20);
+
+	const std::vector<int64_t> expected{30, 10, 20};
+	EXPECT_EQ(expected, result.getRunTimeSamples());
+	EXPECT_EQ(size_t{3}, result.getTimeStatistics().getSize());
+}
+
 TEST(ExperimentResult, getUsPerCallNullSafe)
 {
 	celero::ExperimentResult result(nullptr);

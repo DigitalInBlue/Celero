@@ -45,6 +45,8 @@ public:
 	Statistics<int64_t> statsTime;
 	Statistics<int64_t> statsRAM;
 
+	std::vector<int64_t> runTimeSamples;
+
 	std::shared_ptr<UserDefinedMeasurementCollector> udmCollector;
 
 	std::shared_ptr<celero::TestFixture::ExperimentValue> problemSpace;
@@ -126,6 +128,12 @@ const Statistics<int64_t>& ExperimentResult::getRAMStatistics() const
 void ExperimentResult::addRunTimeSample(const uint64_t x)
 {
 	this->pimpl->statsTime.addSample(static_cast<int64_t>(x));
+	this->pimpl->runTimeSamples.push_back(static_cast<int64_t>(x));
+}
+
+const std::vector<int64_t>& ExperimentResult::getRunTimeSamples() const
+{
+	return this->pimpl->runTimeSamples;
 }
 
 void ExperimentResult::addMemorySample(const int64_t x)
