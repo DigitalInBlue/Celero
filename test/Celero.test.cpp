@@ -285,3 +285,49 @@ TEST(Celero, RunStatusIsResetBetweenRuns)
 	EXPECT_EQ(celero::ExitCode::ExecutionFailure, RunCelero({"-g", "CeleroExitThrowsGroup"}));
 	EXPECT_EQ(celero::ExitCode::Success, RunCelero({"-g", "CeleroExitTargetMetGroup"}));
 }
+
+BASELINE_F(CeleroVerdictSlowerGroup, Reference, UnitCostFixture, 30, 1)
+{
+}
+
+BENCHMARK_F(CeleroVerdictSlowerGroup, TwiceAsSlow, DoubleCostFixture, 30, 1)
+{
+}
+
+BASELINE_F(CeleroVerdictFasterGroup, Reference, DoubleCostFixture, 30, 1)
+{
+}
+
+BENCHMARK_F(CeleroVerdictFasterGroup, TwiceAsFast, UnitCostFixture, 30, 1)
+{
+}
+
+TEST(Celero, RunReturnsSuccessForSlowerExperimentByDefault)
+{
+	EXPECT_EQ(celero::ExitCode::Success, RunCelero({"-g", "CeleroVerdictSlowerGroup"}));
+}
+
+TEST(Celero, RunReturnsSlowerThanBaselineWithFailOnSlower)
+{
+	EXPECT_EQ(celero::ExitCode::SlowerThanBaseline, RunCelero({"-g", "CeleroVerdictSlowerGroup", "--failOnSlower"}));
+}
+
+TEST(Celero, RunReturnsSuccessForFasterExperimentWithFailOnSlower)
+{
+	EXPECT_EQ(celero::ExitCode::Success, RunCelero({"-g", "CeleroVerdictFasterGroup", "--failOnSlower"}));
+}
+
+TEST(Celero, RunTreatsSlowerExperimentAsIndistinguishableWhenAlphaIsZero)
+{
+	EXPECT_EQ(celero::ExitCode::Success, RunCelero({"-g", "CeleroVerdictSlowerGroup", "--failOnSlower", "--alpha", "0"}));
+}
+
+TEST(Celero, RunReturnsUsageErrorForAlphaOutsideUnitInterval)
+{
+	EXPECT_EQ(celero::ExitCode::UsageError, RunCelero({"-g", "CeleroVerdictSlowerGroup", "--alpha", "1.5"}));
+}
+
+TEST(Celero, RunPrefersTargetMissedOverSlowerThanBaseline)
+{
+	EXPECT_EQ(celero::ExitCode::TargetMissed, RunCelero({"-g", "CeleroExitTargetGroup", "--failOnSlower"}));
+}

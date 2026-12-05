@@ -109,6 +109,9 @@ namespace celero
 
 		/// An experiment's ratio to its baseline exceeded the target declared with a _TEST macro.
 		constexpr int TargetMissed = 3;
+
+		/// With --failOnSlower, an experiment was statistically slower than its baseline.
+		constexpr int SlowerThanBaseline = 4;
 	} // namespace ExitCode
 
 	///

@@ -125,7 +125,7 @@ Commands use `<build>` for a CMake build tree configured with `-DCMAKE_TOOLCHAIN
     - Each verdict branch of decision 7 is covered by a direct test.
     - A6 is covered with two `ExperimentResult`s of different iteration counts.
   - Dependencies: 2.
-- [ ] **4. Command-line options and verdict-driven status**
+- [x] **4. Command-line options and verdict-driven status**
   - Change: `src/Celero.cpp`: add `--json`, `--label`, `--alpha` (double), `--seed` (`uint64_t`) and `--failOnSlower` (flag), all long-only. Evaluate `Compare` for each completed non-baseline result in the accumulator, and apply exit code `4` (decision 1).
   - Verify: A3 and A4 as `Celero.*` tests using synthetic fixtures modeled on `SyntheticCostFixture`. `--alpha 0` with the A4 fixture yields `indistinguishable`.
   - Dependencies: 1, 3.

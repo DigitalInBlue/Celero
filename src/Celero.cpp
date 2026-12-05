@@ -21,6 +21,7 @@
 #include <celero/Callbacks.h>
 #include <celero/Celero.h>
 #include <celero/CommandLine.h>
+#include <celero/Comparison.h>
 #include <celero/Console.h>
 #include <celero/Distribution.h>
 #include <celero/Exceptions.h>
@@ -36,17 +37,19 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <set>
+#include <vector>
 
 using namespace celero;
 
 namespace
 {
 	///
-	/// Outcome counters for one call to celero::Run().
+	/// Results and outcome counters for one call to celero::Run().
 	///
-	/// Result callbacks registered with AddExperimentResultCompleteFunction() persist for the life of the process, so the
-	/// counters are process-wide, registered once, and reset at the start of each run.
+	/// Result callbacks registered with AddExperimentResultCompleteFunction() persist for the life of the process, so this
+	/// state is process-wide, registered once, and reset at the start of each run.
 	///
 	class RunStatus
 	{
@@ -59,6 +62,8 @@ namespace
 
 		void reset()
 		{
+			this->results.clear();
+			this->comparisons.clear();
 			this->failures = 0;
 			this->targetsMissed = 0;
 			this->missingBaselines = 0;
@@ -66,6 +71,8 @@ namespace
 
 		void add(const std::shared_ptr<celero::ExperimentResult>& x)
 		{
+			this->results.push_back(x);
+
 			if(x->getFailure() == true)
 			{
 				++this->failures;
@@ -81,7 +88,18 @@ namespace
 			++this->missingBaselines;
 		}
 
-		int exitCode() const
+		void compare(const celero::comparison::ComparisonOptions& options)
+		{
+			this->comparisons.clear();
+			this->comparisons.reserve(this->results.size());
+
+			for(const auto& result : this->results)
+			{
+				this->comparisons.push_back(celero::comparison::Compare(*result, options));
+			}
+		}
+
+		int exitCode(bool failOnSlower) const
 		{
 			if((this->failures > 0) || (this->missingBaselines > 0))
 			{
@@ -93,6 +111,17 @@ namespace
 				return celero::ExitCode::TargetMissed;
 			}
 
+			if(failOnSlower == true)
+			{
+				for(const auto& comparison : this->comparisons)
+				{
+					if(comparison.verdict == celero::comparison::Verdict::Slower)
+					{
+						return celero::ExitCode::SlowerThanBaseline;
+					}
+				}
+			}
+
 			return celero::ExitCode::Success;
 		}
 
@@ -102,6 +131,8 @@ namespace
 			celero::AddExperimentResultCompleteFunction([](std::shared_ptr<celero::ExperimentResult> x) { RunStatus::Instance().add(x); });
 		}
 
+		std::vector<std::shared_ptr<celero::ExperimentResult>> results;
+		std::vector<celero::comparison::ComparisonResult> comparisons;
 		uint64_t failures{0};
 		uint64_t targetsMissed{0};
 		uint64_t missingBaselines{0};
@@ -187,9 +218,23 @@ int celero::Run(int argc, char** argv)
 	args.add<std::string>("archive", 'a', "Saves or updates a result archive file.", false, "");
 	args.add<uint64_t>("distribution", 'd', "Builds a file to help characterize the distribution of measurements and exits.", false, 0);
 	args.add<bool>("catchExceptions", 'e', "Allows Celero to catch exceptions and continue processing following benchmarks.", false, true);
+	args.add<double>("alpha", 0, "Significance level, in [0, 1], for faster and slower verdicts against the baseline.", false, 0.05);
+	args.add<uint64_t>("seed", 0, "Seed for the bootstrap confidence intervals of baseline comparisons.", false, 0);
+	args.add("failOnSlower", 0, "Returns exit status 4 when any experiment is statistically slower than its baseline.");
 	args.parse_check(argc, argv);
 
 	RunStatus::Instance().reset();
+
+	celero::comparison::ComparisonOptions comparisonOptions;
+	comparisonOptions.alpha = args.get<double>("alpha");
+	comparisonOptions.seed = args.get<uint64_t>("seed");
+	const auto failOnSlower = args.exist("failOnSlower");
+
+	if(!(comparisonOptions.alpha >= 0.0 && comparisonOptions.alpha <= 1.0))
+	{
+		std::cerr << "Error. --alpha must be in [0, 1].\n";
+		return celero::ExitCode::UsageError;
+	}
 
 	if(args.exist("list") == true)
 	{
@@ -389,5 +434,10 @@ int celero::Run(int argc, char** argv)
 
 	std::cout << "Completed in " << hours << ":" << minutes << ":" << seconds << std::endl;
 
-	return RunStatus::Instance().exitCode();
+	if(failOnSlower == true)
+	{
+		RunStatus::Instance().compare(comparisonOptions);
+	}
+
+	return RunStatus::Instance().exitCode(failOnSlower);
 }
