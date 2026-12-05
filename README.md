@@ -47,6 +47,8 @@ Once Celero is added to your project, you can create dedicated benchmark project
 -   Console table output is formatted as Markdown to easily copy/paste into documents.
 -   Archive results to track performance over time.
 -   Integrates into CI/CT/CD environments with JUnit-formatted output.
+-   Returns a process exit status that reports failed experiments, missed baseline targets, and, on request, experiments slower than their baseline.
+-   Writes versioned JSON results with raw samples, per-iteration quantiles, a statistical comparison with each baseline, and the run environment.
 -   User-defined Experiment Values can scale test results, sample sizes, and user-defined properties for each run.
 -   User-defined Measurements allow for measuring anything in addition to timing.
 -   Supports Test Fixtures.
@@ -57,7 +59,8 @@ Once Celero is added to your project, you can create dedicated benchmark project
 ### Command Line
 
 ```
-<celeroOutputExecutable> [-g groupNameToRun] [-t resultsTable.csv] [-j junitOutputFile.xml] [-a resultArchive.csv] [-d numberOfIterationsPerDistribution] [-h]
+<celeroOutputExecutable> [-g groupNameToRun] [-t resultsTable.csv] [-j junitOutputFile.xml] [-a resultArchive.csv] [-d numberOfIterationsPerDistribution]
+                         [--json results.json|-] [--label text] [--alpha 0.05] [--seed 0] [--failOnSlower] [-e 1|0] [-l] [-?]
 ```
 
 -   `-g` Use this option to run only one benchmark group out of all benchmarks contained within a test executable.
@@ -65,6 +68,74 @@ Once Celero is added to your project, you can create dedicated benchmark project
 -   `-j` Writes JUnit formatted XML output. To utilize JUnit output, benchmarks must use the `_TEST` version of the macros and specify an expected baseline multiple.  When the test exceeds this multiple, the JUnit output will indicate a failure.
 -   `-a` Builds or updates an archive of historical results, tracking current, best, and worst results for each benchmark.
 -   `-d` (Experimental) builds a plot of four different sample sizes to investigate the distribution of sample results.
+-   `--json` Writes machine-readable results to the named file. With `-`, the JSON document is written to standard output and all other console output, including output from benchmark code, is written to standard error. See [Machine-Readable Results](#machine-readable-results).
+-   `--label` Records a caller-supplied label, such as a source revision, in the JSON results.
+-   `--alpha` Sets the significance level, in [0, 1], for `faster` and `slower` verdicts. The default is 0.05.
+-   `--seed` Sets the seed of the bootstrap confidence intervals. The default is 0. The same seed and samples give the same interval on every platform.
+-   `--failOnSlower` Returns exit status 4 when any experiment is statistically slower than its baseline.
+-   `-e` Sets whether exceptions thrown by benchmark code are caught, recorded as a failure, and followed by the next benchmark: `1` (the default) or `0`.
+-   `-l` Lists the benchmark groups and exits.
+-   `-?` Prints the command line help and exits.
+
+#### Exit Status
+
+`celero::Run()` returns, and `CELERO_MAIN` exits with, a `celero::ExitCode` value. When several conditions apply, the lowest nonzero value is returned.
+
+| Value | Name | Meaning |
+| --- | --- | --- |
+| 0 | `Success` | Every selected experiment completed, and no declared baseline target was missed. |
+| 1 | `UsageError` | The command line was invalid, a `-g` group does not exist, `--alpha` is outside [0, 1], or the `--json` file cannot be opened. |
+| 2 | `ExecutionFailure` | An experiment failed or threw, or a selected group has no baseline. |
+| 3 | `TargetMissed` | An experiment's ratio of minimum times to its baseline exceeded the target declared with a `_TEST` macro. This is the same rule the JUnit output applies. |
+| 4 | `SlowerThanBaseline` | With `--failOnSlower` only: an experiment's verdict is `slower`. |
+
+A `slower` verdict does not affect the exit status unless `--failOnSlower` is given, because a baseline is often a deliberately slow reference implementation.
+
+### Machine-Readable Results
+
+`--json` writes one JSON document, schema version 1, after all benchmarks complete. Times are in microseconds. Numbers are written in the classic locale, and values that are not finite are written as `null`.
+
+```
+{
+  "schemaVersion": 1,
+  "celeroVersion": "2.11.1",
+  "exitCode": 0,
+  "environment": { "os", "architecture", "cpuModel", "logicalProcessors", "timerResolutionUs",
+                   "celeroBuildType", "benchmarkBuildType", "timestampUtc", "label" },
+  "options": { "alpha", "confidence", "bootstrapResamples", "seed", "failOnSlower" },
+  "results": [ {
+    "group", "experiment", "isBaseline", "problemSpaceValue", "problemSpaceValueScale",
+    "samples", "iterations", "threads", "complete", "failure", "timeUnit": "us",
+    "sampleTotalsUs": [ ... ],
+    "perIterationUs": { "min", "p05", "p25", "median", "p75", "p95", "max", "mean", "stddev", "iqr" },
+    "ramBytes": { "min", "mean", "max" },
+    "userDefined": { "<measurement> <aggregate>": number },
+    "baseline": { "target", "ratioOfMinimums", "targetMet",
+                  "ratioOfMedians", "ciLow", "ciHigh", "pValue", "verdict" }
+  } ],
+  "summary": { "results", "failures", "targetsMissed", "faster", "slower", "indistinguishable", "otherVerdicts" }
+}
+```
+
+-   `sampleTotalsUs` holds each recorded sample: the total time of `iterations` iterations. The warm-up pass is excluded.
+-   `perIterationUs` divides each sample by `iterations`. Quantiles use linear interpolation between order statistics.
+-   `ratioOfMinimums` is the value printed in the console `Baseline` column and used for targets.
+-   `ratioOfMedians` is the experiment's median time per iteration divided by the baseline's, for the same problem space value. A value below 1 is faster.
+-   `ciLow` and `ciHigh` bound `ratioOfMedians` with a 95 % percentile bootstrap of 2000 resamples. `pValue` is a two-sided Mann-Whitney U test on the per-iteration samples.
+-   `benchmarkBuildType` is taken from `NDEBUG` in the benchmark executable when it uses `CELERO_MAIN`; otherwise it is `unknown`. `celeroBuildType` is the build type of the Celero library.
+
+The `verdict` is the first of these that applies:
+
+| Verdict | Condition |
+| --- | --- |
+| `baseline` | The result belongs to the baseline experiment. |
+| `failed` | The experiment or its baseline result failed. |
+| `no-baseline` | The group has no baseline result for this problem space value. |
+| `insufficient-samples` | Either side has fewer than 5 samples. |
+| `unmeasurable` | Either median is 0; the timer resolution is too coarse for the iteration count. |
+| `faster` | `pValue` < `alpha` and `ciHigh` < 1. |
+| `slower` | `pValue` < `alpha` and `ciLow` > 1. |
+| `indistinguishable` | Otherwise. |
 
 ## Celero Basics
 

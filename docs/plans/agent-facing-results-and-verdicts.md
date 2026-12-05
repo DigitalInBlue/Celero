@@ -133,7 +133,7 @@ Commands use `<build>` for a CMake build tree configured with `-DCMAKE_TOOLCHAIN
   - Change: new `include/celero/JsonResults.h` and `src/JsonResults.cpp` (decisions 8 and 10), added to `CMakeLists.txt`. `target_compile_definitions(celero PRIVATE CELERO_VERSION_STRING="${PROJECT_VERSION}")` in `CMakeLists.txt`. `src/Celero.cpp`: collect results in the accumulator, write the document after execution, and apply the stdout redirection for `-` (decision 9) with restore on every return.
   - Verify: `test/JsonResults.test.cpp` writes to a `std::stringstream`. It checks string escaping of a group name containing a quote, a backslash and `\n`; that NaN is written as `null`; and that a decimal point appears under a non-classic global locale where one is installed (the test skips otherwise). A1 and A5 assertions run on the JSON written to a temporary file. For A7, build with `-DCELERO_ENABLE_EXPERIMENTS=ON` and run the `CeleroDemo-Simple` executable (`experiments/DemoSimple/CMakeLists.txt`) as `CeleroDemo-Simple --json - 1> out.json 2> out.txt` manually; `out.json` parses with any JSON parser, and `out.txt` contains the console table.
   - Dependencies: 4.
-- [ ] **6. Documentation**
+- [x] **6. Documentation**
   - Change: `README.md` "Command Line" (line 57): the new options, the exit status table, and a "Machine-Readable Results" section with schema version 1 and the verdict definitions. `CHANGELOG.md`: an "Unreleased" section listing the `Run` return-type change under a compatibility heading.
   - Verify: manual review; every option in `src/Celero.cpp` `args.add` appears in the README.
   - Dependencies: 5.

@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Compatibility
+
+- `celero::Run` returns `int` instead of `void`, and `CELERO_MAIN` returns that value from `main`. Code that calls `celero::Run` and ignores the result still compiles, but binaries built against 2.11.1 headers must be rebuilt to link the shared library.
+- A benchmark executable now exits with a nonzero status when an experiment fails or throws (2), a selected group has no baseline (2), or a `_TEST` baseline target is missed (3). Pipelines that run benchmark executables and previously relied on status 0 must handle these values.
+
+### Features
+
+- `celero::ExitCode` names the exit status values. `--failOnSlower` adds status 4 when an experiment is statistically slower than its baseline.
+- `--json <file|->` writes schema version 1 JSON results: raw sample totals, per-iteration quantiles, RAM statistics, user-defined measurements, a baseline comparison with a verdict, and the run environment. `--label` records a caller-supplied label in that document.
+- Each experiment is compared with its baseline on time per iteration: a bootstrap confidence interval on the ratio of medians and a Mann-Whitney U p-value give a `faster`, `slower`, or `indistinguishable` verdict. `--alpha` sets the significance level and `--seed` the bootstrap seed.
+- `ExperimentResult::getRunTimeSamples()` returns every recorded sample. The new `celero/Comparison.h` exposes `Quantile`, `PerIterationSamples`, `MannWhitneyPValue`, `BootstrapRatioOfMedians`, `IsTargetMissed`, and `Compare`.
+
+### Fixes
+
+- User-defined measurement columns declared only by non-baseline experiments were missing from the console and CSV tables, and a group without a baseline crashed `celero::Run`.
+- CSV rows wrote user-defined measurement values by position, so a row whose measurements differed from the first row's was misaligned. Values are now written under their column names, and the columns are in sorted order.
+
 ## 2.11.1
 
 ### Build
