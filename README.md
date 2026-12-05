@@ -68,7 +68,7 @@ Once Celero is added to your project, you can create dedicated benchmark project
 -   `-j` Writes JUnit formatted XML output. To utilize JUnit output, benchmarks must use the `_TEST` version of the macros and specify an expected baseline multiple.  When the test exceeds this multiple, the JUnit output will indicate a failure.
 -   `-a` Builds or updates an archive of historical results, tracking current, best, and worst results for each benchmark.
 -   `-d` (Experimental) builds a plot of four different sample sizes to investigate the distribution of sample results.
--   `--json` Writes machine-readable results to the named file. With `-`, the JSON document is written to standard output and all other console output, including output from benchmark code, is written to standard error. See [Machine-Readable Results](#machine-readable-results).
+-   `--json` Writes machine-readable results to the named file. With `-`, the JSON document is written to standard output, and everything else written to `std::cout` during the run, including by benchmark code, is redirected to standard error. Output written to standard output by other means, such as `printf`, is not redirected and corrupts the document. See [Machine-Readable Results](#machine-readable-results).
 -   `--label` Records a caller-supplied label, such as a source revision, in the JSON results.
 -   `--alpha` Sets the significance level, in [0, 1], for `faster` and `slower` verdicts. The default is 0.05.
 -   `--seed` Sets the seed of the bootstrap confidence intervals. The default is 0. The same seed and samples give the same interval on every platform.
@@ -122,6 +122,7 @@ A `slower` verdict does not affect the exit status unless `--failOnSlower` is gi
 -   `ratioOfMinimums` is the value printed in the console `Baseline` column and used for targets.
 -   `ratioOfMedians` is the experiment's median time per iteration divided by the baseline's, for the same problem space value. A value below 1 is faster.
 -   `ciLow` and `ciHigh` bound `ratioOfMedians` with a 95 % percentile bootstrap of 2000 resamples. `pValue` is a two-sided Mann-Whitney U test on the per-iteration samples.
+-   The interval and p-value describe sampling variability within one run only. They assume every sample is independent and drawn under the same conditions. Celero collects all baseline samples, then all samples of each experiment, so a change in machine state between those blocks reads as a real difference: frequency scaling, thermal throttling, or background load. Such a change can yield a confident `faster` or `slower` verdict, and a verdict can change between runs. Before acting on a verdict, repeat the run and confirm that it is stable.
 -   `benchmarkBuildType` is taken from `NDEBUG` in the benchmark executable when it uses `CELERO_MAIN`; otherwise it is `unknown`. `celeroBuildType` is the build type of the Celero library.
 
 The `verdict` is the first of these that applies:

@@ -145,6 +145,7 @@ Commands use `<build>` for a CMake build tree configured with `-DCMAKE_TOOLCHAIN
 - Exit code `1` is shared by `parse_check` (`exit(1)` inside the parser) and the unknown-group path, so the two usage errors are indistinguishable by code. This is accepted.
 - The normal approximation for Mann-Whitney is weak below roughly 8 samples per side; the threshold of 5 is permissive. The default of 30 samples is well above it.
 - Integer-microsecond samples produce heavy ties for sub-microsecond work at low iteration counts. Tie correction handles the test statistic, but such results may legitimately report `indistinguishable` or `unmeasurable`.
+- The bootstrap interval and p-value capture within-run sampling variability only. Baseline and experiment samples are collected in separate sequential blocks. In two invocations of `CeleroExperiment-SimpleComparison`, the ratio of medians for `Compare3` moved from 1.39 to 1.05, far outside either run's interval. Machine-state drift therefore produces confident verdicts. The README tells readers to confirm a verdict across repeated runs. Interleaving baseline and experiment samples would address this, but it changes the executor's ordering and is not planned here.
 - The Debug banner at the top of `Run` (`#ifdef _DEBUG`) reflects the library's build, not the benchmark's. `benchmarkBuildType` in the JSON is the accurate field, and the banner is left unchanged.
 
 ## Deviations recorded during execution
@@ -158,6 +159,13 @@ Commands use `<build>` for a CMake build tree configured with `-DCMAKE_TOOLCHAIN
 - Task 5: the A2 JUnit cross-check runs as a unit test of `IsTargetMissed`, not through `celero::Run -j`. Each `Run` call registers its output callbacks permanently (`src/Celero.cpp`, `AddExperimentResultCompleteFunction`). After a `-j` run, `JUnit` keeps every later result in the process and dereferences each result's raw `Experiment*` on every save. Experiments destroyed later, as in `test/Executor.test.cpp`, then cause use-after-free. This is pre-existing and recorded as a follow-up.
 - Task 5: the bootstrap computes resample medians with `std::nth_element`, the same value as `Quantile(values, 0.5)`, because full sorts dominated runtime at 10,000 samples per result.
 - Task 5, A7: verified with `CeleroExperiment-SimpleComparison` instead of `CeleroDemo-Simple`, whose `Complex4` experiment runs 600 samples of 20,000,000 iterations. stdout parsed as one JSON document, the console table was on stderr, and `benchmarkBuildType` was `Debug`.
+- Decision 2: the accumulator is a process-wide singleton (`RunStatus` in `src/Celero.cpp`) whose callback is registered once on first use and reset at the start of each `Run`, not an object owned by `Run`. The callback list cannot unregister, so a callback must outlive every run.
+- Decision 9: only `std::cout` is redirected. Benchmark output through `printf` or another path to file descriptor 1 still reaches stdout; the README says so. Console colours on non-Windows hosts are written through `std::cout` (`src/Console.cpp`) and are redirected.
+- Verification beyond the per-task checks:
+  - Release and Debug builds on MSVC each pass all 125 tests.
+  - GCC 13.3 and Clang 18.1 in WSL Ubuntu 24.04 compile every `src/*.cpp` with `-std=c++14 -Wall -Werror`, including the `<cpuid.h>` and `gmtime_r` branches.
+  - The test sources were not compiled on Linux, because GoogleTest headers are not installed there.
+  - The SBOM self-test, regeneration and comparison report "Committed SBOMs are current."
 
 ## Follow-up
 
