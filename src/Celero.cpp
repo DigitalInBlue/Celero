@@ -40,6 +40,74 @@
 
 using namespace celero;
 
+namespace
+{
+	///
+	/// Outcome counters for one call to celero::Run().
+	///
+	/// Result callbacks registered with AddExperimentResultCompleteFunction() persist for the life of the process, so the
+	/// counters are process-wide, registered once, and reset at the start of each run.
+	///
+	class RunStatus
+	{
+	public:
+		static RunStatus& Instance()
+		{
+			static RunStatus singleton;
+			return singleton;
+		}
+
+		void reset()
+		{
+			this->failures = 0;
+			this->targetsMissed = 0;
+			this->missingBaselines = 0;
+		}
+
+		void add(const std::shared_ptr<celero::ExperimentResult>& x)
+		{
+			if(x->getFailure() == true)
+			{
+				++this->failures;
+			}
+			else if((x->getExperiment()->getBaselineTarget() > 0.0) && (x->getBaselineMeasurement() > x->getExperiment()->getBaselineTarget()))
+			{
+				++this->targetsMissed;
+			}
+		}
+
+		void addMissingBaseline()
+		{
+			++this->missingBaselines;
+		}
+
+		int exitCode() const
+		{
+			if((this->failures > 0) || (this->missingBaselines > 0))
+			{
+				return celero::ExitCode::ExecutionFailure;
+			}
+
+			if(this->targetsMissed > 0)
+			{
+				return celero::ExitCode::TargetMissed;
+			}
+
+			return celero::ExitCode::Success;
+		}
+
+	private:
+		RunStatus()
+		{
+			celero::AddExperimentResultCompleteFunction([](std::shared_ptr<celero::ExperimentResult> x) { RunStatus::Instance().add(x); });
+		}
+
+		uint64_t failures{0};
+		uint64_t targetsMissed{0};
+		uint64_t missingBaselines{0};
+	};
+} // namespace
+
 std::shared_ptr<celero::Benchmark> celero::RegisterTest(const char* groupName, const char* benchmarkName, const uint64_t samples,
 														const uint64_t iterations, const uint64_t threads,
 														std::shared_ptr<celero::Factory> experimentFactory, const double target)
@@ -102,7 +170,7 @@ std::shared_ptr<celero::Benchmark> celero::RegisterBaseline(const char* groupNam
 	return nullptr;
 }
 
-void celero::Run(int argc, char** argv)
+int celero::Run(int argc, char** argv)
 {
 #ifdef _DEBUG
 	std::cout << "Celero is running in Debug.  Results are for debugging only as any measurements made while in Debug are likely not representative "
@@ -120,6 +188,8 @@ void celero::Run(int argc, char** argv)
 	args.add<uint64_t>("distribution", 'd', "Builds a file to help characterize the distribution of measurements and exits.", false, 0);
 	args.add<bool>("catchExceptions", 'e', "Allows Celero to catch exceptions and continue processing following benchmarks.", false, true);
 	args.parse_check(argc, argv);
+
+	RunStatus::Instance().reset();
 
 	if(args.exist("list") == true)
 	{
@@ -144,7 +214,7 @@ void celero::Run(int argc, char** argv)
 			std::cout << "\t" << i << std::endl;
 		}
 
-		return;
+		return celero::ExitCode::Success;
 	}
 
 	// Initial output
@@ -220,6 +290,11 @@ void celero::Run(int argc, char** argv)
 
 	auto collectFromBenchmark = [&](std::shared_ptr<Benchmark> bmark)
 	{
+		if(bmark->getBaseline() == nullptr)
+		{
+			RunStatus::Instance().addMissingBaseline();
+		}
+
 		collectFromExperiment(bmark->getBaseline());
 
 		const auto experimentSize = bmark->getExperimentSize();
@@ -250,7 +325,7 @@ void celero::Run(int argc, char** argv)
 		else
 		{
 			std::cerr << "Error. The specified group \"" << argument << "\" does not exist.\n";
-			return;
+			return celero::ExitCode::UsageError;
 		}
 	}
 	else
@@ -313,4 +388,6 @@ void celero::Run(int argc, char** argv)
 	}
 
 	std::cout << "Completed in " << hours << ":" << minutes << ":" << seconds << std::endl;
+
+	return RunStatus::Instance().exitCode();
 }

@@ -105,7 +105,7 @@ Non-goals: hardware performance counters; allocation counting; complexity fittin
 
 Commands use `<build>` for a CMake build tree configured with `-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake -DCELERO_ENABLE_TESTS=ON`. The test command is `<build>/Debug/celero-test.exe` run from `<build>` (`ctest` finds no tests unless `CELERO_ENABLE_AUTO_RUN_TESTS` is ON). Each Verify step also runs the full suite, which must keep passing.
 
-- [ ] **1. Exit status and run-level error accounting**
+- [x] **1. Exit status and run-level error accounting**
   - Change: `include/celero/Celero.h`: `int Run(int, char**)`, the three-argument overload from decision 10 (it may record the build type now and emit it in task 5), the `CELERO_BENCHMARK_BUILD_TYPE` macro, and `CELERO_MAIN` returning `celero::Run(argc, argv, CELERO_BENCHMARK_BUILD_TYPE)`. `src/Celero.cpp`: the status accumulator (decisions 1-2), with an unknown group returning `1` and a selected group without a baseline counted as `2`. Exit code `4` is wired in task 4.
   - Verify: new tests in `test/Celero.test.cpp` using `RunCelero` (returning `int`) for A1 (exit code only), A2 (exit code), A8 and A10 (exit code). `cmake --build <build> --config Debug` then `<build>/Debug/celero-test.exe --gtest_filter=Celero.*` passes. The executables under `experiments/` still compile with `-DCELERO_ENABLE_EXPERIMENTS=ON`.
 - [ ] **2. Raw sample retention and quantiles**

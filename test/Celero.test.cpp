@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -112,7 +113,7 @@ namespace
 		std::shared_ptr<RunCountUDM> runCount{std::make_shared<RunCountUDM>()};
 	};
 
-	void RunCelero(std::vector<std::string> arguments)
+	int RunCelero(std::vector<std::string> arguments)
 	{
 		arguments.insert(std::begin(arguments), "celero-test");
 
@@ -122,8 +123,21 @@ namespace
 			argv.push_back(&argument[0]);
 		}
 
-		celero::Run(static_cast<int>(argv.size()), argv.data());
+		return celero::Run(static_cast<int>(argv.size()), argv.data());
 	}
+
+	template <uint64_t CostPerIteration>
+	class SyntheticCostFixture : public celero::TestFixture
+	{
+	public:
+		uint64_t run(uint64_t, uint64_t iterations, const celero::TestFixture::ExperimentValue* const) override
+		{
+			return iterations * CostPerIteration;
+		}
+	};
+
+	using UnitCostFixture = SyntheticCostFixture<10>;
+	using DoubleCostFixture = SyntheticCostFixture<20>;
 
 	std::vector<std::string> SplitCsvLine(const std::string& line)
 	{
@@ -173,7 +187,7 @@ TEST(Celero, RunWritesResultTableColumnsForExperimentOnlyUserDefinedMeasurements
 	const auto fileName = (std::filesystem::temp_directory_path() / "celero-mixed-udm-result-table.csv").string();
 	std::filesystem::remove(fileName);
 
-	RunCelero({"-g", "CeleroRunMixedUdmGroup", "-t", fileName});
+	EXPECT_EQ(celero::ExitCode::Success, RunCelero({"-g", "CeleroRunMixedUdmGroup", "-t", fileName}));
 
 	const auto rows = ReadCsv(fileName);
 	std::filesystem::remove(fileName);
@@ -209,4 +223,65 @@ TEST(Celero, RunListsUserDefinedMeasurementColumnsForGroupWithoutBaseline)
 	const auto output = testing::internal::GetCapturedStdout();
 
 	EXPECT_NE(std::string::npos, output.find("RunCount Mean"));
+}
+
+BASELINE(CeleroExitThrowsGroup, Plain, 1, 1)
+{
+}
+
+BENCHMARK(CeleroExitThrowsGroup, Throws, 1, 1)
+{
+	throw std::runtime_error("Synthetic experiment failure");
+}
+
+BASELINE_F(CeleroExitTargetGroup, Reference, UnitCostFixture, 5, 1)
+{
+}
+
+BENCHMARK_TEST_F(CeleroExitTargetGroup, TwiceAsSlow, DoubleCostFixture, 5, 1, 1.5)
+{
+}
+
+BASELINE_F(CeleroExitTargetMetGroup, Reference, UnitCostFixture, 5, 1)
+{
+}
+
+BENCHMARK_TEST_F(CeleroExitTargetMetGroup, TwiceAsSlow, DoubleCostFixture, 5, 1, 2.5)
+{
+}
+
+TEST(Celero, RunReturnsExecutionFailureWhenAnExperimentThrows)
+{
+	EXPECT_EQ(celero::ExitCode::ExecutionFailure, RunCelero({"-g", "CeleroExitThrowsGroup"}));
+}
+
+TEST(Celero, RunReturnsTargetMissedWhenBaselineRatioExceedsTarget)
+{
+	EXPECT_EQ(celero::ExitCode::TargetMissed, RunCelero({"-g", "CeleroExitTargetGroup"}));
+}
+
+TEST(Celero, RunReturnsSuccessWhenBaselineRatioIsWithinTarget)
+{
+	EXPECT_EQ(celero::ExitCode::Success, RunCelero({"-g", "CeleroExitTargetMetGroup"}));
+}
+
+TEST(Celero, RunReturnsUsageErrorForUnknownGroup)
+{
+	EXPECT_EQ(celero::ExitCode::UsageError, RunCelero({"-g", "CeleroGroupThatIsNotRegistered"}));
+}
+
+TEST(Celero, RunReturnsExecutionFailureForGroupWithoutBaseline)
+{
+	EXPECT_EQ(celero::ExitCode::ExecutionFailure, RunCelero({"-g", "CeleroRunNoBaselineGroup"}));
+}
+
+TEST(Celero, RunReturnsSuccessForList)
+{
+	EXPECT_EQ(celero::ExitCode::Success, RunCelero({"--list"}));
+}
+
+TEST(Celero, RunStatusIsResetBetweenRuns)
+{
+	EXPECT_EQ(celero::ExitCode::ExecutionFailure, RunCelero({"-g", "CeleroExitThrowsGroup"}));
+	EXPECT_EQ(celero::ExitCode::Success, RunCelero({"-g", "CeleroExitTargetMetGroup"}));
 }

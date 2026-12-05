@@ -92,9 +92,31 @@ namespace celero
 	CELERO_EXPORT std::vector<uint64_t> BuildDistribution(uint64_t numberOfSamples, uint64_t iterationsPerSample);
 
 	///
+	/// \brief	Process exit status values returned by celero::Run().
+	///
+	/// When several conditions apply, the lowest nonzero value is returned.
+	///
+	namespace ExitCode
+	{
+		/// Every selected experiment completed and no declared baseline target was missed.
+		constexpr int Success = 0;
+
+		/// The command line was invalid or named a group that does not exist.
+		constexpr int UsageError = 1;
+
+		/// An experiment failed or threw, or a selected group has no baseline.
+		constexpr int ExecutionFailure = 2;
+
+		/// An experiment's ratio to its baseline exceeded the target declared with a _TEST macro.
+		constexpr int TargetMissed = 3;
+	} // namespace ExitCode
+
+	///
 	/// \brief	The main test executor.
 	///
-	CELERO_EXPORT void Run(int argc, char** argv);
+	/// \returns A celero::ExitCode value describing the outcome of the run.
+	///
+	CELERO_EXPORT int Run(int argc, char** argv);
 } // namespace celero
 
 ///
@@ -102,11 +124,10 @@ namespace celero
 ///
 ///	\brief	A macro to build the most basic main() required to run the benchmark tests.
 ///
-#define CELERO_MAIN                 \
-	int main(int argc, char** argv) \
-	{                               \
-		celero::Run(argc, argv);    \
-		return 0;                   \
+#define CELERO_MAIN                     \
+	int main(int argc, char** argv)     \
+	{                                   \
+		return celero::Run(argc, argv); \
 	}
 
 ///
