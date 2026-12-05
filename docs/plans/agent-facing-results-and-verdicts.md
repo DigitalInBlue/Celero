@@ -129,7 +129,7 @@ Commands use `<build>` for a CMake build tree configured with `-DCMAKE_TOOLCHAIN
   - Change: `src/Celero.cpp`: add `--json`, `--label`, `--alpha` (double), `--seed` (`uint64_t`) and `--failOnSlower` (flag), all long-only. Evaluate `Compare` for each completed non-baseline result in the accumulator, and apply exit code `4` (decision 1).
   - Verify: A3 and A4 as `Celero.*` tests using synthetic fixtures modeled on `SyntheticCostFixture`. `--alpha 0` with the A4 fixture yields `indistinguishable`.
   - Dependencies: 1, 3.
-- [ ] **5. JSON writer and environment block**
+- [x] **5. JSON writer and environment block**
   - Change: new `include/celero/JsonResults.h` and `src/JsonResults.cpp` (decisions 8 and 10), added to `CMakeLists.txt`. `target_compile_definitions(celero PRIVATE CELERO_VERSION_STRING="${PROJECT_VERSION}")` in `CMakeLists.txt`. `src/Celero.cpp`: collect results in the accumulator, write the document after execution, and apply the stdout redirection for `-` (decision 9) with restore on every return.
   - Verify: `test/JsonResults.test.cpp` writes to a `std::stringstream`. It checks string escaping of a group name containing a quote, a backslash and `\n`; that NaN is written as `null`; and that a decimal point appears under a non-classic global locale where one is installed (the test skips otherwise). A1 and A5 assertions run on the JSON written to a temporary file. For A7, build with `-DCELERO_ENABLE_EXPERIMENTS=ON` and run the `CeleroDemo-Simple` executable (`experiments/DemoSimple/CMakeLists.txt`) as `CeleroDemo-Simple --json - 1> out.json 2> out.txt` manually; `out.json` parses with any JSON parser, and `out.txt` contains the console table.
   - Dependencies: 4.
@@ -146,6 +146,23 @@ Commands use `<build>` for a CMake build tree configured with `-DCMAKE_TOOLCHAIN
 - The normal approximation for Mann-Whitney is weak below roughly 8 samples per side; the threshold of 5 is permissive. The default of 30 samples is well above it.
 - Integer-microsecond samples produce heavy ties for sub-microsecond work at low iteration counts. Tie correction handles the test statistic, but such results may legitimately report `indistinguishable` or `unmeasurable`.
 - The Debug banner at the top of `Run` (`#ifdef _DEBUG`) reflects the library's build, not the benchmark's. `benchmarkBuildType` in the JSON is the accurate field, and the banner is left unchanged.
+
+## Deviations recorded during execution
+
+- Task 1: the three-argument `Run` overload and `CELERO_BENCHMARK_BUILD_TYPE` were added in task 5, where they are first consumed.
+- Task 4: `--json` and `--label` were added in task 5 with the writer that reads them.
+- Task 5: `WriteJsonResults` takes the precomputed comparisons and the `failOnSlower` flag, so `Run` computes each comparison once for both the exit status and the document. It throws `std::invalid_argument` when the two vectors differ in size.
+- Task 5: `comparison::IsTargetMissed` now holds the target rule shared by the exit status and the JSON summary. `src/JUnit.cpp` still applies the same expression inline.
+- Task 5: an unknown `-g` group with `--json` writes a document with `"exitCode": 1` and empty `results`. A JSON file that cannot be opened returns `1` before any benchmark runs.
+- Task 5: with `--list` and `--json -`, the list is printed to stdout and no JSON is written; machine-readable listing remains a non-goal.
+- Task 5: the A2 JUnit cross-check runs as a unit test of `IsTargetMissed`, not through `celero::Run -j`. Each `Run` call registers its output callbacks permanently (`src/Celero.cpp`, `AddExperimentResultCompleteFunction`). After a `-j` run, `JUnit` keeps every later result in the process and dereferences each result's raw `Experiment*` on every save. Experiments destroyed later, as in `test/Executor.test.cpp`, then cause use-after-free. This is pre-existing and recorded as a follow-up.
+- Task 5: the bootstrap computes resample medians with `std::nth_element`, the same value as `Quantile(values, 0.5)`, because full sorts dominated runtime at 10,000 samples per result.
+- Task 5, A7: verified with `CeleroExperiment-SimpleComparison` instead of `CeleroDemo-Simple`, whose `Complex4` experiment runs 600 samples of 20,000,000 iterations. stdout parsed as one JSON document, the console table was on stderr, and `benchmarkBuildType` was `Debug`.
+
+## Follow-up
+
+- `celero::Run` registers its CSV, archive and JUnit callbacks on every call and never removes them, and `JUnit` and `Archive` retain results that hold raw `Experiment*` pointers. Register them once per process, or clear them at the start of each run.
+- Comparison cost is linear in resamples times samples per result. A Debug build spent about 6 s on four experiments of 10,000 samples each. A `--resamples` option would bound it.
 
 ## Execution handoff
 

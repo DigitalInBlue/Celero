@@ -49,6 +49,12 @@ namespace celero
 		CELERO_EXPORT std::vector<double> PerIterationSamples(const ExperimentResult& x);
 
 		///
+		/// \returns true when the result did not fail, its experiment declares a baseline target, and the ratio of minimums
+		/// to the baseline exceeds that target. This is the rule the JUnit output applies.
+		///
+		CELERO_EXPORT bool IsTargetMissed(const ExperimentResult& x);
+
+		///
 		/// Computes the two-sided Mann-Whitney U test p-value for a difference in location between two samples.
 		///
 		/// Uses the normal approximation with continuity and tie corrections. Returns 1.0 when the tie-corrected variance is

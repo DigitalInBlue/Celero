@@ -205,6 +205,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 	include/celero/Factory.h
 	include/celero/FileReader.h
 	include/celero/GenericFactory.h
+	include/celero/JsonResults.h
 	include/celero/JUnit.h
 	include/celero/Memory.h
 	include/celero/Pimpl.h
@@ -232,6 +233,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 	src/Distribution.cpp
 	src/Exceptions.cpp
 	src/Executor.cpp
+	src/JsonResults.cpp
 	src/JUnit.cpp
 	src/Memory.cpp
 	src/Print.cpp
@@ -261,6 +263,8 @@ endif()
 CeleroSetDefaultCompilerOptions()
 
 target_link_libraries(${PROJECT_NAME} ${SYSLIBS})
+
+target_compile_definitions(${PROJECT_NAME} PRIVATE CELERO_VERSION_STRING="${PROJECT_VERSION}")
 
 target_include_directories(${PROJECT_NAME} PUBLIC
 	$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

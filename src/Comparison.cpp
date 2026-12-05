@@ -29,6 +29,33 @@
 
 using namespace celero;
 
+namespace
+{
+	///
+	/// Computes the same median as Quantile(values, 0.5) in linear time, reordering values.
+	///
+	double MedianInPlace(std::vector<double>& values)
+	{
+		const auto middle = values.size() / 2;
+		std::nth_element(std::begin(values), std::begin(values) + static_cast<std::ptrdiff_t>(middle), std::end(values));
+		const auto upper = values[middle];
+
+		if(values.size() % 2 == 1)
+		{
+			return upper;
+		}
+
+		const auto lower = *std::max_element(std::begin(values), std::begin(values) + static_cast<std::ptrdiff_t>(middle));
+
+		if(lower == upper)
+		{
+			return upper;
+		}
+
+		return lower + 0.5 * (upper - lower);
+	}
+} // namespace
+
 double comparison::Quantile(std::vector<double> values, double q)
 {
 	if(values.empty() == true)
@@ -75,6 +102,18 @@ std::vector<double> comparison::PerIterationSamples(const ExperimentResult& x)
 	}
 
 	return perIteration;
+}
+
+bool comparison::IsTargetMissed(const ExperimentResult& x)
+{
+	const auto parent = x.getExperiment();
+
+	if(x.getFailure() == true || parent == nullptr)
+	{
+		return false;
+	}
+
+	return (parent->getBaselineTarget() > 0.0) && (x.getBaselineMeasurement() > parent->getBaselineTarget());
 }
 
 double comparison::MannWhitneyPValue(const std::vector<double>& a, const std::vector<double>& b)
@@ -185,8 +224,8 @@ comparison::ConfidenceInterval comparison::BootstrapRatioOfMedians(const std::ve
 		resample(experiment, experimentResample);
 		resample(baseline, baselineResample);
 
-		const auto experimentMedian = Quantile(experimentResample, 0.5);
-		const auto baselineMedian = Quantile(baselineResample, 0.5);
+		const auto experimentMedian = MedianInPlace(experimentResample);
+		const auto baselineMedian = MedianInPlace(baselineResample);
 
 		ratios.push_back(baselineMedian > 0.0 ? experimentMedian / baselineMedian : std::numeric_limits<double>::infinity());
 	}

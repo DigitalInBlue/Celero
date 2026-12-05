@@ -37,6 +37,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 	Comparison.test.cpp
 	Distribution.test.cpp
 	Executor.test.cpp
+	JsonResults.test.cpp
 	ExperimentResult.test.cpp
 	Memory.test.cpp
 	Statistics.test.cpp

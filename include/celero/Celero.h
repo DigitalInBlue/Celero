@@ -117,20 +117,43 @@ namespace celero
 	///
 	/// \brief	The main test executor.
 	///
+	/// The benchmark build type is recorded as "unknown" in JSON results.
+	///
 	/// \returns A celero::ExitCode value describing the outcome of the run.
 	///
 	CELERO_EXPORT int Run(int argc, char** argv);
+
+	///
+	/// \brief	The main test executor.
+	///
+	/// \param benchmarkBuildType	The build type of the benchmark executable, recorded in JSON results. CELERO_MAIN passes
+	///								CELERO_BENCHMARK_BUILD_TYPE.
+	///
+	/// \returns A celero::ExitCode value describing the outcome of the run.
+	///
+	CELERO_EXPORT int Run(int argc, char** argv, const char* benchmarkBuildType);
 } // namespace celero
+
+///
+/// \define CELERO_BENCHMARK_BUILD_TYPE
+///
+///	\brief	"Release" or "Debug", from NDEBUG in the translation unit that includes this header.
+///
+#ifdef NDEBUG
+#define CELERO_BENCHMARK_BUILD_TYPE "Release"
+#else
+#define CELERO_BENCHMARK_BUILD_TYPE "Debug"
+#endif
 
 ///
 /// \define CELERO_MAIN
 ///
 ///	\brief	A macro to build the most basic main() required to run the benchmark tests.
 ///
-#define CELERO_MAIN                     \
-	int main(int argc, char** argv)     \
-	{                                   \
-		return celero::Run(argc, argv); \
+#define CELERO_MAIN                                                  \
+	int main(int argc, char** argv)                                  \
+	{                                                                \
+		return celero::Run(argc, argv, CELERO_BENCHMARK_BUILD_TYPE); \
 	}
 
 ///

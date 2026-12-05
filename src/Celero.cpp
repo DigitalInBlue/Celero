@@ -27,6 +27,7 @@
 #include <celero/Exceptions.h>
 #include <celero/Executor.h>
 #include <celero/JUnit.h>
+#include <celero/JsonResults.h>
 #include <celero/Print.h>
 #include <celero/ResultTable.h>
 #include <celero/TestVector.h>
@@ -77,7 +78,7 @@ namespace
 			{
 				++this->failures;
 			}
-			else if((x->getExperiment()->getBaselineTarget() > 0.0) && (x->getBaselineMeasurement() > x->getExperiment()->getBaselineTarget()))
+			else if(celero::comparison::IsTargetMissed(*x) == true)
 			{
 				++this->targetsMissed;
 			}
@@ -125,6 +126,16 @@ namespace
 			return celero::ExitCode::Success;
 		}
 
+		const std::vector<std::shared_ptr<celero::ExperimentResult>>& getResults() const
+		{
+			return this->results;
+		}
+
+		const std::vector<celero::comparison::ComparisonResult>& getComparisons() const
+		{
+			return this->comparisons;
+		}
+
 	private:
 		RunStatus()
 		{
@@ -136,6 +147,38 @@ namespace
 		uint64_t failures{0};
 		uint64_t targetsMissed{0};
 		uint64_t missingBaselines{0};
+	};
+
+	///
+	/// Sends std::cout to the std::cerr buffer while engaged and restores it on destruction.
+	///
+	class StandardOutputRedirect
+	{
+	public:
+		StandardOutputRedirect() = default;
+		StandardOutputRedirect(const StandardOutputRedirect&) = delete;
+		StandardOutputRedirect& operator=(const StandardOutputRedirect&) = delete;
+
+		~StandardOutputRedirect()
+		{
+			if(this->saved != nullptr)
+			{
+				std::cout.flush();
+				std::cout.rdbuf(this->saved);
+			}
+		}
+
+		///
+		/// \returns The original std::cout buffer.
+		///
+		std::streambuf* engage()
+		{
+			this->saved = std::cout.rdbuf(std::cerr.rdbuf());
+			return this->saved;
+		}
+
+	private:
+		std::streambuf* saved{nullptr};
 	};
 } // namespace
 
@@ -203,13 +246,11 @@ std::shared_ptr<celero::Benchmark> celero::RegisterBaseline(const char* groupNam
 
 int celero::Run(int argc, char** argv)
 {
-#ifdef _DEBUG
-	std::cout << "Celero is running in Debug.  Results are for debugging only as any measurements made while in Debug are likely not representative "
-				 "of non-debug results."
-			  << std::endl
-			  << std::endl;
-#endif
+	return celero::Run(argc, argv, "unknown");
+}
 
+int celero::Run(int argc, char** argv, const char* benchmarkBuildType)
+{
 	cmdline::parser args;
 	args.add("list", 'l', "Prints a list of all available benchmarks.");
 	args.add<std::string>("group", 'g', "Runs a specific group of benchmarks.", false, "");
@@ -221,6 +262,8 @@ int celero::Run(int argc, char** argv)
 	args.add<double>("alpha", 0, "Significance level, in [0, 1], for faster and slower verdicts against the baseline.", false, 0.05);
 	args.add<uint64_t>("seed", 0, "Seed for the bootstrap confidence intervals of baseline comparisons.", false, 0);
 	args.add("failOnSlower", 0, "Returns exit status 4 when any experiment is statistically slower than its baseline.");
+	args.add<std::string>("json", 0, "Writes machine-readable results to the named file, or to standard output when the name is -.", false, "");
+	args.add<std::string>("label", 0, "A caller-supplied label, such as a source revision, recorded in JSON results.", false, "");
 	args.parse_check(argc, argv);
 
 	RunStatus::Instance().reset();
@@ -261,6 +304,51 @@ int celero::Run(int argc, char** argv)
 
 		return celero::ExitCode::Success;
 	}
+
+	const auto jsonTarget = args.get<std::string>("json");
+	StandardOutputRedirect standardOutputRedirect;
+	std::ofstream jsonFile;
+	std::streambuf* jsonBuffer = nullptr;
+
+	if(jsonTarget == "-")
+	{
+		jsonBuffer = standardOutputRedirect.engage();
+	}
+	else if(jsonTarget.empty() == false)
+	{
+		jsonFile.open(jsonTarget);
+
+		if(jsonFile.is_open() == false)
+		{
+			std::cerr << "Error. Unable to open \"" << jsonTarget << "\" for JSON results.\n";
+			return celero::ExitCode::UsageError;
+		}
+
+		jsonBuffer = jsonFile.rdbuf();
+	}
+
+	auto finish = [&](int exitCode)
+	{
+		if(jsonBuffer != nullptr)
+		{
+			const auto environment =
+				celero::CaptureRunEnvironment(benchmarkBuildType != nullptr ? benchmarkBuildType : "unknown", args.get<std::string>("label"));
+
+			std::ostream jsonStream(jsonBuffer);
+			celero::WriteJsonResults(jsonStream, RunStatus::Instance().getResults(), RunStatus::Instance().getComparisons(), environment,
+									 comparisonOptions, failOnSlower, exitCode);
+			jsonStream.flush();
+		}
+
+		return exitCode;
+	};
+
+#ifdef _DEBUG
+	std::cout << "Celero is running in Debug.  Results are for debugging only as any measurements made while in Debug are likely not representative "
+				 "of non-debug results."
+			  << std::endl
+			  << std::endl;
+#endif
 
 	// Initial output
 	std::cout << "Celero" << std::endl;
@@ -370,7 +458,7 @@ int celero::Run(int argc, char** argv)
 		else
 		{
 			std::cerr << "Error. The specified group \"" << argument << "\" does not exist.\n";
-			return celero::ExitCode::UsageError;
+			return finish(celero::ExitCode::UsageError);
 		}
 	}
 	else
@@ -434,10 +522,10 @@ int celero::Run(int argc, char** argv)
 
 	std::cout << "Completed in " << hours << ":" << minutes << ":" << seconds << std::endl;
 
-	if(failOnSlower == true)
+	if(failOnSlower == true || jsonBuffer != nullptr)
 	{
 		RunStatus::Instance().compare(comparisonOptions);
 	}
 
-	return RunStatus::Instance().exitCode(failOnSlower);
+	return finish(RunStatus::Instance().exitCode(failOnSlower));
 }

@@ -331,3 +331,38 @@ TEST(Comparison, VerdictNames)
 	EXPECT_STREQ("slower", celero::comparison::ToString(celero::comparison::Verdict::Slower));
 	EXPECT_STREQ("indistinguishable", celero::comparison::ToString(celero::comparison::Verdict::Indistinguishable));
 }
+
+TEST(Comparison, IsTargetMissedAppliesTheJUnitRatioOfMinimumsRule)
+{
+	auto benchmark = std::make_shared<celero::Benchmark>("ComparisonTargetGroup");
+
+	auto baselineExperiment = std::make_shared<celero::Experiment>(benchmark);
+	baselineExperiment->setIsBaselineCase(true);
+	baselineExperiment->setBaselineTarget(1.0);
+	baselineExperiment->addProblemSpace(std::make_shared<celero::TestFixture::ExperimentValue>(0, 10));
+	benchmark->setBaseline(baselineExperiment);
+
+	auto experiment = std::make_shared<celero::Experiment>(benchmark);
+	experiment->addProblemSpace(std::make_shared<celero::TestFixture::ExperimentValue>(0, 10));
+	benchmark->addExperiment(experiment);
+
+	baselineExperiment->getResult(0)->addRunTimeSample(100);
+	experiment->getResult(0)->addRunTimeSample(200);
+
+	const auto& result = *experiment->getResult(0);
+
+	experiment->setBaselineTarget(1.5);
+	EXPECT_TRUE(celero::comparison::IsTargetMissed(result));
+
+	experiment->setBaselineTarget(2.0);
+	EXPECT_FALSE(celero::comparison::IsTargetMissed(result));
+
+	experiment->setBaselineTarget(-1.0);
+	EXPECT_FALSE(celero::comparison::IsTargetMissed(result));
+
+	experiment->setBaselineTarget(1.5);
+	experiment->getResult(0)->setFailure(true);
+	EXPECT_FALSE(celero::comparison::IsTargetMissed(result));
+
+	EXPECT_FALSE(celero::comparison::IsTargetMissed(*baselineExperiment->getResult(0)));
+}

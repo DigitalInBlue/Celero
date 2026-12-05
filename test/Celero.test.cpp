@@ -331,3 +331,89 @@ TEST(Celero, RunPrefersTargetMissedOverSlowerThanBaseline)
 {
 	EXPECT_EQ(celero::ExitCode::TargetMissed, RunCelero({"-g", "CeleroExitTargetGroup", "--failOnSlower"}));
 }
+
+namespace
+{
+	std::string ReadFile(const std::string& fileName)
+	{
+		std::ifstream stream(fileName);
+		std::stringstream contents;
+		contents << stream.rdbuf();
+		return contents.str();
+	}
+
+	std::string TemporaryFileName(const std::string& name)
+	{
+		const auto fileName = (std::filesystem::temp_directory_path() / name).string();
+		std::filesystem::remove(fileName);
+		return fileName;
+	}
+} // namespace
+
+BASELINE_F(CeleroVerdictEqualGroup, Reference, UnitCostFixture, 30, 1)
+{
+}
+
+BENCHMARK_F(CeleroVerdictEqualGroup, SameCost, UnitCostFixture, 30, 1)
+{
+}
+
+TEST(Celero, RunWritesJsonForFailedExperiment)
+{
+	const auto fileName = TemporaryFileName("celero-json-failed.json");
+
+	EXPECT_EQ(celero::ExitCode::ExecutionFailure, RunCelero({"-g", "CeleroExitThrowsGroup", "--json", fileName, "--label", "rev-a"}));
+
+	const auto json = ReadFile(fileName);
+	std::filesystem::remove(fileName);
+
+	EXPECT_NE(std::string::npos, json.find("\"exitCode\": 2"));
+	EXPECT_NE(std::string::npos, json.find("\"failure\": true"));
+	EXPECT_NE(std::string::npos, json.find("\"verdict\": \"failed\""));
+	EXPECT_NE(std::string::npos, json.find("\"label\": \"rev-a\""));
+	EXPECT_NE(std::string::npos, json.find("\"benchmarkBuildType\": \"unknown\""));
+}
+
+TEST(Celero, RunWritesJsonVerdictsForEachExperiment)
+{
+	const auto fileName = TemporaryFileName("celero-json-verdicts.json");
+
+	EXPECT_EQ(celero::ExitCode::Success, RunCelero({"-g", "CeleroVerdictEqualGroup", "--json", fileName}));
+	const auto equal = ReadFile(fileName);
+
+	EXPECT_EQ(celero::ExitCode::Success, RunCelero({"-g", "CeleroVerdictFasterGroup", "--json", fileName}));
+	const auto faster = ReadFile(fileName);
+	std::filesystem::remove(fileName);
+
+	EXPECT_NE(std::string::npos, equal.find("\"verdict\": \"indistinguishable\""));
+	EXPECT_NE(std::string::npos, equal.find("\"verdict\": \"baseline\""));
+	EXPECT_NE(std::string::npos, faster.find("\"verdict\": \"faster\""));
+	EXPECT_NE(std::string::npos, faster.find("\"ratioOfMedians\": 0.5"));
+}
+
+TEST(Celero, RunWritesJsonForUnknownGroup)
+{
+	const auto fileName = TemporaryFileName("celero-json-unknown-group.json");
+
+	EXPECT_EQ(celero::ExitCode::UsageError, RunCelero({"-g", "CeleroGroupThatIsNotRegistered", "--json", fileName}));
+
+	const auto json = ReadFile(fileName);
+	std::filesystem::remove(fileName);
+
+	EXPECT_NE(std::string::npos, json.find("\"exitCode\": 1"));
+	EXPECT_NE(std::string::npos, json.find("\"results\": []"));
+}
+
+TEST(Celero, RunWritesOnlyJsonToStandardOutputForDash)
+{
+	testing::internal::CaptureStdout();
+	const auto exitCode = RunCelero({"-g", "CeleroVerdictSlowerGroup", "--json", "-"});
+	const auto output = testing::internal::GetCapturedStdout();
+
+	EXPECT_EQ(celero::ExitCode::Success, exitCode);
+	ASSERT_FALSE(output.empty());
+	EXPECT_EQ('{', output.front());
+	EXPECT_EQ("}\n", output.substr(output.size() - 2));
+	EXPECT_NE(std::string::npos, output.find("\"verdict\": \"slower\""));
+	EXPECT_EQ(std::string::npos, output.find("Completed in"));
+}
