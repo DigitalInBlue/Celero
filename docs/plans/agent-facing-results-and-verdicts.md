@@ -115,7 +115,7 @@ Commands use `<build>` for a CMake build tree configured with `-DCMAKE_TOOLCHAIN
     - A single element returns that element for any q.
     - An empty input throws `std::invalid_argument`.
   - Dependencies: none.
-- [ ] **3. Statistical comparison**
+- [x] **3. Statistical comparison**
   - Change: `src/Comparison.cpp`: `MannWhitneyPValue`, `BootstrapRatioOfMedians`, `ComparisonOptions`, `ComparisonResult` and `Compare` with the verdict order of decision 7.
   - Verify: `test/Comparison.test.cpp`:
     - `MannWhitneyPValue({1,2,3,4,5},{6,7,8,9,10})` is within 1e-3 of 0.0122.
