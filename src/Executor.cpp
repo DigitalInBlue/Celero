@@ -298,6 +298,13 @@ void executor::Run(std::shared_ptr<Experiment> e)
 	}
 	auto baseline = bmark->getBaseline();
 
+	if(baseline == nullptr)
+	{
+		std::cerr << "ERROR: No Baseline case defined for \"" << bmark->getName() << "\"; skipping \"" << bmark->getName() << "::" << e->getName()
+				  << "\".\n";
+		return;
+	}
+
 	if(baseline->getResultSize() == 0 || baseline->getResult(0)->getComplete() == false)
 	{
 		if(baseline->getResultSize() != 0 && baseline->getResult(0)->getFailure())

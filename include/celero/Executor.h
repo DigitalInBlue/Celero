@@ -60,7 +60,8 @@ namespace celero
 		///
 		/// Run a specific experiment.
 		///
-		/// If the baseline is not complete for the given experiment, it will be executed first.
+		/// If the baseline is not complete for the given experiment, it will be executed first. If the experiment's benchmark
+		/// has no baseline, an error is written to std::cerr and the experiment is not run.
 		///
 		CELERO_EXPORT void Run(std::shared_ptr<Experiment> x);
 

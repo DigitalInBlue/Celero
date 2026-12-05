@@ -25,6 +25,9 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 using namespace celero;
 
@@ -73,7 +76,9 @@ public:
 	}
 
 	std::ofstream ofs;
+	std::vector<std::string> userDefinedFields;
 	const size_t precision{5};
+	bool hasUserDefinedFields{false};
 	bool hasWrittenHeader{false};
 };
 
@@ -97,6 +102,12 @@ void ResultTable::setFileName(const std::string& x)
 	this->pimpl->setFileName(x);
 }
 
+void ResultTable::setUserDefinedFields(const std::vector<std::string>& x)
+{
+	this->pimpl->userDefinedFields = x;
+	this->pimpl->hasUserDefinedFields = true;
+}
+
 void ResultTable::closeFile()
 {
 	this->pimpl->closeFile();
@@ -117,13 +128,23 @@ void ResultTable::add(std::shared_ptr<celero::ExperimentResult> x)
 			this->pimpl->ofs << "R Min (us),R Mean (us),R Max (us),R Variance,R Standard Deviation,R Skewness,R Kurtosis,R Z Score,";
 
 			// User Defined Metrics
-			const auto udmCollector = x->getUserDefinedMeasurements();
-			if(udmCollector != nullptr)
+			if(this->pimpl->hasUserDefinedFields == false)
 			{
-				for(const auto& entry : udmCollector->getAggregateValues())
+				this->pimpl->userDefinedFields.clear();
+
+				const auto udmCollector = x->getUserDefinedMeasurements();
+				if(udmCollector != nullptr)
 				{
-					this->pimpl->ofs << entry.first << ",";
+					for(const auto& entry : udmCollector->getAggregateValues())
+					{
+						this->pimpl->userDefinedFields.push_back(entry.first);
+					}
 				}
+			}
+
+			for(const auto& field : this->pimpl->userDefinedFields)
+			{
+				this->pimpl->ofs << field << ",";
 			}
 
 			// Purposefully flushing the buffer here.
@@ -152,13 +173,25 @@ void ResultTable::add(std::shared_ptr<celero::ExperimentResult> x)
 						 << x->getRAMStatistics().getZScore() << ",";
 
 		// User Defined Metrics
+		std::unordered_map<std::string, double> udmValues;
 		const auto udmCollector = x->getUserDefinedMeasurements();
 		if(udmCollector != nullptr)
 		{
 			for(const auto& entry : udmCollector->getAggregateValues())
 			{
-				this->pimpl->ofs << entry.second << ",";
+				udmValues[entry.first] = entry.second;
 			}
+		}
+
+		for(const auto& field : this->pimpl->userDefinedFields)
+		{
+			const auto value = udmValues.find(field);
+			if(value != udmValues.end())
+			{
+				this->pimpl->ofs << value->second;
+			}
+
+			this->pimpl->ofs << ",";
 		}
 
 		// Purposefully flushing the buffer here.

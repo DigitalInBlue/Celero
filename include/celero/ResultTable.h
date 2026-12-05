@@ -22,6 +22,7 @@
 #include <celero/Pimpl.h>
 
 #include <string>
+#include <vector>
 
 namespace celero
 {
@@ -44,6 +45,17 @@ namespace celero
 		/// \param x	The name of the output file in which to store Celero's results.
 		///
 		void setFileName(const std::string& x);
+
+		///
+		/// Specify the ordered user-defined measurement columns of the results table.
+		///
+		/// Each row writes the value of every named field in this order and leaves a field empty when the result does not
+		/// report it. When no fields have been specified, the columns are taken from the first result added to the file.
+		/// The header is written once per file, so call this before the first result is added.
+		///
+		/// \param x	The user-defined measurement field names, as reported by UserDefinedMeasurementCollector::getFields().
+		///
+		void setUserDefinedFields(const std::vector<std::string>& x);
 
 		///
 		/// Force the output file (if any) to close

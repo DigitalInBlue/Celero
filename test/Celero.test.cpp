@@ -21,6 +21,13 @@
 #include <celero/ExperimentResult.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
 const char* GroupNameString{"GroupName\0"};
 const char* BenchmarkNameString = "BenchmarkName\0";
 constexpr uint64_t Samples{0};
@@ -78,7 +85,128 @@ TEST(Celero, RegisterBaseline)
 TEST(Celero, BuildDistribution)
 {
 	EXPECT_NO_THROW(celero::BuildDistribution(0, 0));
-	
+
 	const auto dist = celero::BuildDistribution(10, 10);
 	EXPECT_EQ(size_t(10), dist.size());
+}
+
+namespace
+{
+	class RunCountUDM : public celero::UserDefinedMeasurementTemplate<int64_t>
+	{
+	public:
+		std::string getName() const override
+		{
+			return "RunCount";
+		}
+	};
+
+	class RunCountFixture : public celero::TestFixture
+	{
+	public:
+		std::vector<std::shared_ptr<celero::UserDefinedMeasurement>> getUserDefinedMeasurements() const override
+		{
+			return {this->runCount};
+		}
+
+		std::shared_ptr<RunCountUDM> runCount{std::make_shared<RunCountUDM>()};
+	};
+
+	void RunCelero(std::vector<std::string> arguments)
+	{
+		arguments.insert(std::begin(arguments), "celero-test");
+
+		std::vector<char*> argv;
+		for(auto& argument : arguments)
+		{
+			argv.push_back(&argument[0]);
+		}
+
+		celero::Run(static_cast<int>(argv.size()), argv.data());
+	}
+
+	std::vector<std::string> SplitCsvLine(const std::string& line)
+	{
+		std::vector<std::string> fields;
+		std::stringstream stream(line);
+		std::string field;
+
+		while(std::getline(stream, field, ','))
+		{
+			fields.push_back(field);
+		}
+
+		return fields;
+	}
+
+	std::vector<std::vector<std::string>> ReadCsv(const std::string& fileName)
+	{
+		std::vector<std::vector<std::string>> rows;
+		std::ifstream stream(fileName);
+		std::string line;
+
+		while(std::getline(stream, line))
+		{
+			rows.push_back(SplitCsvLine(line));
+		}
+
+		return rows;
+	}
+} // namespace
+
+BASELINE(CeleroRunMixedUdmGroup, Plain, 1, 1)
+{
+}
+
+BENCHMARK_F(CeleroRunMixedUdmGroup, Counted, RunCountFixture, 1, 1)
+{
+	this->runCount->addValue(1);
+}
+
+BENCHMARK_F(CeleroRunNoBaselineGroup, Counted, RunCountFixture, 1, 1)
+{
+	this->runCount->addValue(1);
+}
+
+TEST(Celero, RunWritesResultTableColumnsForExperimentOnlyUserDefinedMeasurements)
+{
+	const auto fileName = (std::filesystem::temp_directory_path() / "celero-mixed-udm-result-table.csv").string();
+	std::filesystem::remove(fileName);
+
+	RunCelero({"-g", "CeleroRunMixedUdmGroup", "-t", fileName});
+
+	const auto rows = ReadCsv(fileName);
+	std::filesystem::remove(fileName);
+
+	ASSERT_EQ(size_t(3), rows.size());
+
+	const auto& header = rows[0];
+	const auto meanColumn = std::find(std::begin(header), std::end(header), "RunCount Mean");
+	ASSERT_NE(std::end(header), meanColumn);
+	const auto meanIndex = static_cast<size_t>(std::distance(std::begin(header), meanColumn));
+
+	for(size_t i = 1; i < rows.size(); ++i)
+	{
+		const auto& row = rows[i];
+		ASSERT_EQ(header.size(), row.size()) << "Row " << i << " does not match the header column count.";
+
+		if(row[1] == "Plain")
+		{
+			EXPECT_TRUE(row[meanIndex].empty());
+		}
+		else
+		{
+			EXPECT_EQ("Counted", row[1]);
+			EXPECT_EQ("1", row[meanIndex]);
+		}
+	}
+}
+
+TEST(Celero, RunListsUserDefinedMeasurementColumnsForGroupWithoutBaseline)
+{
+	testing::internal::CaptureStdout();
+	RunCelero({"-g", "CeleroRunNoBaselineGroup"});
+	const auto output = testing::internal::GetCapturedStdout();
+
+	EXPECT_NE(std::string::npos, output.find("RunCount Mean"));
 }

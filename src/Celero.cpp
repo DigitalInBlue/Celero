@@ -203,33 +203,30 @@ void celero::Run(int argc, char** argv)
 
 	// Collect all user-defined fields
 	std::set<std::string> userDefinedFields;
-	auto collectFromBenchmark = [&](std::shared_ptr<Benchmark> bmark) {
-		// Collect from baseline
-		auto baselineExperiment = bmark->getBaseline();
-		if(baselineExperiment != nullptr)
+	auto collectFromExperiment = [&](std::shared_ptr<Experiment> e)
+	{
+		if(e == nullptr || e->getFactory() == nullptr)
 		{
-			auto test = baselineExperiment->getFactory()->Create();
-			UserDefinedMeasurementCollector udmCollector(test);
-			for(const auto& fieldName : udmCollector.getFields(test))
-			{
-				userDefinedFields.insert(fieldName);
-			}
+			return;
 		}
 
-		// Collect from all experiments
+		auto test = e->getFactory()->Create();
+		UserDefinedMeasurementCollector udmCollector(test);
+		for(const auto& fieldName : udmCollector.getFields(test))
+		{
+			userDefinedFields.insert(fieldName);
+		}
+	};
+
+	auto collectFromBenchmark = [&](std::shared_ptr<Benchmark> bmark)
+	{
+		collectFromExperiment(bmark->getBaseline());
+
 		const auto experimentSize = bmark->getExperimentSize();
 
 		for(size_t i = 0; i < experimentSize; i++)
 		{
-			auto e = bmark->getExperiment(i);
-			assert(e != nullptr);
-
-			auto test = baselineExperiment->getFactory()->Create();
-			UserDefinedMeasurementCollector udmCollector(test);
-			for(const auto& fieldName : udmCollector.getFields(test))
-			{
-				userDefinedFields.insert(fieldName);
-			}
+			collectFromExperiment(bmark->getExperiment(i));
 		}
 
 		return bmark->getName().length();
@@ -271,6 +268,8 @@ void celero::Run(int argc, char** argv)
 	}
 
 	std::vector<std::string> userDefinedFieldsOrder(userDefinedFields.begin(), userDefinedFields.end());
+
+	celero::ResultTable::Instance().setUserDefinedFields(userDefinedFieldsOrder);
 
 	Printer::get().initialize(userDefinedFieldsOrder);
 	Printer::get().TableBanner(maxGroupNameLength);

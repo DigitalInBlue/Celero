@@ -242,6 +242,20 @@ TEST(Executor, Run_Experiment)
 	EXPECT_NO_THROW(celero::executor::Run(x));
 }
 
+TEST(Executor, Run_ExperimentWithoutBaselineIsSkipped)
+{
+	auto benchmark = std::make_shared<celero::Benchmark>("ExecutorNoBaselineGroup");
+	auto experiment = std::make_shared<celero::Experiment>(benchmark);
+	experiment->setName("Only");
+	experiment->setSamples(1);
+	experiment->setIterations(1);
+	experiment->setFactory(std::make_shared<celero::GenericFactory<SyntheticCostFixture>>());
+	benchmark->addExperiment(experiment);
+
+	EXPECT_NO_THROW(celero::executor::Run(experiment));
+	EXPECT_EQ(uint64_t(0), experiment->getTotalRunTime());
+}
+
 TEST(Executor, Run_String)
 {
 	EXPECT_NO_THROW(celero::executor::Run(std::string()));
