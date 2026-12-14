@@ -91,7 +91,7 @@ jobs:
       - name: Validate SBOMs
         shell: bash
         run: |
-          python -m pip install --quiet "spdx-tools==${SPDX_TOOLS_VERSION}"
+          python -m pip install --quiet --only-binary :all: "spdx-tools==${SPDX_TOOLS_VERSION}"
           for document in sbom/*.spdx.json; do
             echo "Validating ${document}"
             pyspdxtools -i "${document}"

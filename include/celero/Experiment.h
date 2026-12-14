@@ -171,6 +171,15 @@ namespace celero
 		///
 		std::shared_ptr<celero::ExperimentResult> getResultByValue(int64_t x);
 
+		///
+		/// Discards every result and the accumulated run time so that the next execution starts from fresh results.
+		///
+		/// celero::Run() calls this for each selected experiment before execution. Name, factory, baseline target,
+		/// thread count, sample count and iteration count are unchanged. Result objects already held by a caller are
+		/// not modified; they remain valid while this Experiment, their borrowed parent, is alive.
+		///
+		void resetResults();
+
 	private:
 		///
 		/// Hide the default constructor

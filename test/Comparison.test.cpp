@@ -46,9 +46,9 @@ namespace
 	{
 		std::vector<double> values;
 
-		for(auto value = first; value <= last; value += 1.0)
+		for(int64_t step = 0; first + static_cast<double>(step) <= last; ++step)
 		{
-			values.push_back(value);
+			values.push_back(first + static_cast<double>(step));
 		}
 
 		return values;

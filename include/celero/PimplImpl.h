@@ -29,7 +29,7 @@ namespace celero
 	}
 
 	template <typename T>
-	template <typename Arg1>
+	template <typename Arg1, typename>
 	Pimpl<T>::Pimpl(Arg1&& arg1) : _pimpl(new T(std::forward<Arg1>(arg1)))
 	{
 	}

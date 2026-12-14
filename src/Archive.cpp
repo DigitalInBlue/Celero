@@ -26,10 +26,26 @@
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <locale>
 #include <map>
+#include <memory>
 #include <vector>
 
 using namespace celero;
+
+namespace
+{
+	///
+	/// \returns A copy of the global locale that classifies commas as whitespace.
+	///
+	std::locale FieldReaderLocale()
+	{
+		std::unique_ptr<celero::FieldReader> facet(new celero::FieldReader);
+		std::locale locale(std::locale(), facet.get());
+		facet.release();
+		return locale;
+	}
+} // namespace
 
 ///
 /// Structure to assist with archiving data during runtime and to a file.
@@ -150,7 +166,7 @@ std::ostream& operator<<(std::ostream& str, ArchiveEntry const& data)
 std::istream& operator>>(std::istream& str, ArchiveEntry::Stat& data)
 {
 	// Use FieldReader to classify commas as whitespace.
-	str.imbue(std::locale(std::locale(), new celero::FieldReader));
+	str.imbue(FieldReaderLocale());
 
 	str >> data.Size;
 	str >> data.Mean;
@@ -169,7 +185,7 @@ std::istream& operator>>(std::istream& str, ArchiveEntry::Stat& data)
 std::istream& operator>>(std::istream& str, ArchiveEntry& data)
 {
 	// Use FieldReader to classify commas as whitespace.
-	str.imbue(std::locale(std::locale(), new celero::FieldReader));
+	str.imbue(FieldReaderLocale());
 
 	str >> data.GroupName;
 	str >> data.RunName;
@@ -258,13 +274,14 @@ void Archive::setFileName(const std::string& x)
 	if(x.empty() == false)
 	{
 		this->pimpl->fileName = x;
+		this->pimpl->results.clear();
 		this->pimpl->readExistingResults();
 	}
 }
 
 void Archive::add(std::shared_ptr<celero::ExperimentResult> x)
 {
-	if(x == nullptr)
+	if((x == nullptr) || (x->getExperiment() == nullptr) || (x->getExperiment()->getBenchmark() == nullptr))
 	{
 		return;
 	}

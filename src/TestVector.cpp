@@ -31,7 +31,7 @@ using namespace celero;
 class TestVector::Impl
 {
 public:
-	Impl() : testVectorMutex(), testVector()
+	Impl() : testVector(), testVectorMutex()
 	{
 	}
 
@@ -39,8 +39,15 @@ public:
 	{
 	}
 
-	mutable std::mutex testVectorMutex;
+	std::unique_lock<std::mutex> lock() const
+	{
+		return std::unique_lock<std::mutex>(this->testVectorMutex);
+	}
+
 	std::vector<std::shared_ptr<Benchmark>> testVector;
+
+private:
+	mutable std::mutex testVectorMutex;
 };
 
 TestVector::TestVector() : pimpl()
@@ -59,7 +66,7 @@ TestVector& TestVector::Instance()
 
 void TestVector::push_back(std::shared_ptr<Benchmark> x)
 {
-	std::lock_guard<std::mutex> mutexLock(this->pimpl->testVectorMutex);
+	const auto mutexLock = this->pimpl->lock();
 	this->pimpl->testVector.push_back(x);
 }
 
@@ -70,13 +77,13 @@ void TestVector::clear()
 
 size_t TestVector::size() const
 {
-	std::lock_guard<std::mutex> mutexLock(this->pimpl->testVectorMutex);
+	const auto mutexLock = this->pimpl->lock();
 	return this->pimpl->testVector.size();
 }
 
 bool TestVector::containsGroup(const std::string& x) const
 {
-	std::lock_guard<std::mutex> mutexLock(this->pimpl->testVectorMutex);
+	const auto mutexLock = this->pimpl->lock();
 
 	const auto found = std::find_if(std::begin(this->pimpl->testVector), std::end(this->pimpl->testVector),
 									[x](std::shared_ptr<Benchmark> const& bmark) -> bool { return (bmark->getName() == x); });
@@ -86,13 +93,13 @@ bool TestVector::containsGroup(const std::string& x) const
 
 std::shared_ptr<Benchmark> TestVector::operator[](size_t x)
 {
-	std::lock_guard<std::mutex> mutexLock(this->pimpl->testVectorMutex);
+	const auto mutexLock = this->pimpl->lock();
 	return this->pimpl->testVector[x];
 }
 
 std::shared_ptr<Benchmark> TestVector::operator[](const std::string& x)
 {
-	std::lock_guard<std::mutex> mutexLock(this->pimpl->testVectorMutex);
+	const auto mutexLock = this->pimpl->lock();
 
 	const auto found = std::find_if(std::begin(this->pimpl->testVector), std::end(this->pimpl->testVector),
 									[x](std::shared_ptr<Benchmark> const& bmark) -> bool { return (bmark->getName() == x); });

@@ -313,3 +313,9 @@ std::shared_ptr<celero::ExperimentResult> Experiment::getResultByValue(int64_t x
 
 	return r;
 }
+
+void Experiment::resetResults()
+{
+	this->pimpl->results.clear();
+	this->pimpl->totalRunTime = 0;
+}

@@ -38,7 +38,11 @@ namespace celero
 		static Archive& Instance();
 
 		///
-		/// Specify a file name for a results output file.
+		/// Specify a file name for a results output file and load its persisted history.
+		///
+		/// A non-empty x discards every entry held in memory, including when x names the file already selected, then
+		/// loads the entries stored in x, if it exists. The file on disk is not modified until the next add(). An empty
+		/// x is ignored.
 		///
 		/// \param x	The name of the output file in which to store Celero's results.
 		///
@@ -48,6 +52,8 @@ namespace celero
 		/// Adds or updates a result which will be saved to a results archive file.
 		///
 		/// This should re-save on every new result so that the output can be monitored externally.
+		/// x->getExperiment() is a borrowed pointer and must refer to a live Experiment during this call. A null result,
+		/// or a result without a parent Experiment or Benchmark, is ignored.
 		///
 		void add(std::shared_ptr<celero::ExperimentResult> x);
 

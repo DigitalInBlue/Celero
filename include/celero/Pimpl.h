@@ -20,6 +20,7 @@
 
 #include <celero/Export.h>
 #include <memory>
+#include <type_traits>
 
 namespace celero
 {
@@ -39,7 +40,7 @@ namespace celero
 		Pimpl();
 
 		// template<typename ...Args> Pimpl( Args&& ... );
-		template <typename Arg1>
+		template <typename Arg1, typename = typename std::enable_if<!std::is_same<typename std::decay<Arg1>::type, Pimpl>::value>::type>
 		Pimpl(Arg1&&);
 		template <typename Arg1, typename Arg2>
 		Pimpl(Arg1&&, Arg2&&);

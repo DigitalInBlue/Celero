@@ -18,6 +18,7 @@
 
 - User-defined measurement columns declared only by non-baseline experiments were missing from the console and CSV tables, and a group without a baseline crashed `celero::Run`.
 - CSV rows wrote user-defined measurement values by position, so a row whose measurements differed from the first row's was misaligned. Values are now written under their column names, and the columns are in sorted order.
+- Repeated calls to `celero::Run` in one process were not independent. Each call registered another CSV, archive, and JUnit callback that stayed active after it returned, so later runs and direct `celero::executor` calls wrote to earlier output files, and rows were repeated once per earlier run. The JUnit report kept every result and dereferenced each result's `Experiment` on every save, which was a use-after-free once that experiment was destroyed. Rerunning a registered group also re-executed and re-reported the results of earlier runs, including their failure flags. Built-in outputs are now active only during the `celero::Run` call that selects them; the JUnit report stores copies of the values it writes; selecting a JUnit file starts a fresh report; selecting an archive reloads only that file's history; and each run starts from fresh experiment results. `Experiment::resetResults()` is new. User callbacks and their order are unchanged.
 
 ## 2.11.1
 

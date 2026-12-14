@@ -153,13 +153,14 @@ Commands use `<build>` for a CMake build tree configured with `-DCMAKE_TOOLCHAIN
 - Task 1: the three-argument `Run` overload and `CELERO_BENCHMARK_BUILD_TYPE` were added in task 5, where they are first consumed.
 - Task 4: `--json` and `--label` were added in task 5 with the writer that reads them.
 - Task 5: `WriteJsonResults` takes the precomputed comparisons and the `failOnSlower` flag, so `Run` computes each comparison once for both the exit status and the document. It throws `std::invalid_argument` when the two vectors differ in size.
-- Task 5: `comparison::IsTargetMissed` now holds the target rule shared by the exit status and the JSON summary. `src/JUnit.cpp` still applies the same expression inline.
+- Task 5: `comparison::IsTargetMissed` now holds the target rule shared by the exit status and the JSON summary. `src/JUnit.cpp` applied the same expression inline until 2026-12-13, when the JUnit report began to use `IsTargetMissed` as well.
 - Task 5: an unknown `-g` group with `--json` writes a document with `"exitCode": 1` and empty `results`. A JSON file that cannot be opened returns `1` before any benchmark runs.
 - Task 5: with `--list` and `--json -`, the list is printed to stdout and no JSON is written; machine-readable listing remains a non-goal.
 - Task 5: the A2 JUnit cross-check runs as a unit test of `IsTargetMissed`, not through `celero::Run -j`. Each `Run` call registers its output callbacks permanently (`src/Celero.cpp`, `AddExperimentResultCompleteFunction`). After a `-j` run, `JUnit` keeps every later result in the process and dereferences each result's raw `Experiment*` on every save. Experiments destroyed later, as in `test/Executor.test.cpp`, then cause use-after-free. This is pre-existing and recorded as a follow-up.
+  - Resolved 2026-12-13: built-in outputs are active only during the `celero::Run` call that selects them, and the JUnit report stores copies of its values. A2 now runs through `celero::Run -j` in `Celero.RunWritesJUnitFailureForMissedBaselineTarget` (`test/Celero.test.cpp`), which checks exit status 3, one suite with 2 tests, 1 failure and 0 errors, the `TwiceAsSlow` performance-objective failure, and `"targetsMissed": 1` in the JSON. `Celero.RunWritesJUnitWithoutFailuresWhenBaselineTargetIsMet` and `Celero.RunWritesJUnitErrorRatherThanTargetFailureForThrowingExperiment` cover the met target and the execution error. The `IsTargetMissed` unit tests remain.
 - Task 5: the bootstrap computes resample medians with `std::nth_element`, the same value as `Quantile(values, 0.5)`, because full sorts dominated runtime at 10,000 samples per result.
 - Task 5, A7: verified with `CeleroExperiment-SimpleComparison` instead of `CeleroDemo-Simple`, whose `Complex4` experiment runs 600 samples of 20,000,000 iterations. stdout parsed as one JSON document, the console table was on stderr, and `benchmarkBuildType` was `Debug`.
-- Decision 2: the accumulator is a process-wide singleton (`RunStatus` in `src/Celero.cpp`) whose callback is registered once on first use and reset at the start of each `Run`, not an object owned by `Run`. The callback list cannot unregister, so a callback must outlive every run.
+- Decision 2: the accumulator is a process-wide singleton (`RunStatus` in `src/Celero.cpp`) whose callback is registered once on first use and reset at the start of each `Run`, not an object owned by `Run`. The callback list cannot unregister, so a callback must outlive every run. Since 2026-12-13 the same callback also dispatches to the CSV, archive, and JUnit outputs, and an `ActiveRun` guard limits it to the `Run` call in progress and releases the retained results when that call returns or throws.
 - Decision 9: only `std::cout` is redirected. Benchmark output through `printf` or another path to file descriptor 1 still reaches stdout; the README says so. Console colours on non-Windows hosts are written through `std::cout` (`src/Console.cpp`) and are redirected.
 - Verification beyond the per-task checks:
   - Release and Debug builds on MSVC each pass all 125 tests.
@@ -169,7 +170,7 @@ Commands use `<build>` for a CMake build tree configured with `-DCMAKE_TOOLCHAIN
 
 ## Follow-up
 
-- `celero::Run` registers its CSV, archive and JUnit callbacks on every call and never removes them, and `JUnit` and `Archive` retain results that hold raw `Experiment*` pointers. Register them once per process, or clear them at the start of each run.
+- Resolved 2026-12-13: `celero::Run` registered its CSV, archive and JUnit callbacks on every call and never removed them, and `JUnit` retained results that hold raw `Experiment*` pointers. The outputs now share the single `RunStatus` callback, are active only during the selecting run, and `JUnit` stores value records.
 - Comparison cost is linear in resamples times samples per result. A Debug build spent about 6 s on four experiments of 10,000 samples each. A `--resamples` option would bound it.
 
 ## Execution handoff

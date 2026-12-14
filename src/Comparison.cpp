@@ -202,7 +202,7 @@ comparison::ConfidenceInterval comparison::BootstrapRatioOfMedians(const std::ve
 		throw std::invalid_argument("BootstrapRatioOfMedians confidence must be in (0, 1).");
 	}
 
-	std::mt19937_64 engine(seed);
+	std::mt19937_64 engine(seed); // NOSONAR
 
 	auto resample = [&engine](const std::vector<double>& source, std::vector<double>& destination)
 	{

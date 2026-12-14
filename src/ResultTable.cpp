@@ -41,11 +41,6 @@ public:
 	{
 	}
 
-	~Impl()
-	{
-		closeFile();
-	}
-
 	void closeFile()
 	{
 		if(this->ofs.is_open() == true)

@@ -47,10 +47,12 @@ using namespace celero;
 namespace
 {
 	///
-	/// Results and outcome counters for one call to celero::Run().
+	/// Results, outcome counters and built-in output sinks for one call to celero::Run().
 	///
-	/// Result callbacks registered with AddExperimentResultCompleteFunction() persist for the life of the process, so this
-	/// state is process-wide, registered once, and reset at the start of each run.
+	/// Result callbacks registered with AddExperimentResultCompleteFunction() persist for the life of the process, so
+	/// this state is process-wide and its single dispatching callback is registered once, on first use. The callback
+	/// does nothing unless a run is active: results that the executor produces outside celero::Run() reach user
+	/// callbacks only. Each sink receives results only while the run that selected it is active.
 	///
 	class RunStatus
 	{
@@ -61,8 +63,12 @@ namespace
 			return singleton;
 		}
 
-		void reset()
+		void begin()
 		{
+			this->active = false;
+			this->resultTableEnabled = false;
+			this->archiveEnabled = false;
+			this->junitEnabled = false;
 			this->results.clear();
 			this->comparisons.clear();
 			this->failures = 0;
@@ -70,17 +76,64 @@ namespace
 			this->missingBaselines = 0;
 		}
 
-		void add(const std::shared_ptr<celero::ExperimentResult>& x)
+		void end()
 		{
-			this->results.push_back(x);
+			this->active = false;
+			this->archiveEnabled = false;
+			this->junitEnabled = false;
 
-			if(x->getFailure() == true)
+			if(this->resultTableEnabled == true)
 			{
-				++this->failures;
+				this->resultTableEnabled = false;
+				celero::ResultTable::Instance().closeFile();
 			}
-			else if(celero::comparison::IsTargetMissed(*x) == true)
+
+			this->results.clear();
+			this->comparisons.clear();
+		}
+
+		void activate()
+		{
+			this->active = true;
+		}
+
+		void enableResultTable()
+		{
+			this->resultTableEnabled = true;
+		}
+
+		void enableArchive()
+		{
+			this->archiveEnabled = true;
+		}
+
+		void enableJUnit()
+		{
+			this->junitEnabled = true;
+		}
+
+		void dispatch(const std::shared_ptr<celero::ExperimentResult>& x)
+		{
+			if((this->active == false) || (x == nullptr))
 			{
-				++this->targetsMissed;
+				return;
+			}
+
+			this->add(x);
+
+			if(this->resultTableEnabled == true)
+			{
+				celero::ResultTable::Instance().add(x);
+			}
+
+			if(this->archiveEnabled == true)
+			{
+				celero::Archive::Instance().add(x);
+			}
+
+			if(this->junitEnabled == true)
+			{
+				celero::JUnit::Instance().add(x);
 			}
 		}
 
@@ -139,7 +192,21 @@ namespace
 	private:
 		RunStatus()
 		{
-			celero::AddExperimentResultCompleteFunction([](std::shared_ptr<celero::ExperimentResult> x) { RunStatus::Instance().add(x); });
+			celero::AddExperimentResultCompleteFunction([](std::shared_ptr<celero::ExperimentResult> x) { RunStatus::Instance().dispatch(x); });
+		}
+
+		void add(const std::shared_ptr<celero::ExperimentResult>& x)
+		{
+			this->results.push_back(x);
+
+			if(x->getFailure() == true)
+			{
+				++this->failures;
+			}
+			else if(celero::comparison::IsTargetMissed(*x) == true)
+			{
+				++this->targetsMissed;
+			}
 		}
 
 		std::vector<std::shared_ptr<celero::ExperimentResult>> results;
@@ -147,6 +214,35 @@ namespace
 		uint64_t failures{0};
 		uint64_t targetsMissed{0};
 		uint64_t missingBaselines{0};
+		bool active{false};
+		bool resultTableEnabled{false};
+		bool archiveEnabled{false};
+		bool junitEnabled{false};
+	};
+
+	///
+	/// Bounds RunStatus to one call to celero::Run().
+	///
+	/// Construction resets the counters and disables every sink. Destruction, on every return path and during exception
+	/// propagation, deactivates the run, disables every sink, closes a result table this run selected, and releases the
+	/// retained results. A function's return value is initialized before its locals are destroyed, so the release
+	/// follows the final comparison, JSON output and exit status.
+	///
+	class ActiveRun
+	{
+	public:
+		ActiveRun()
+		{
+			RunStatus::Instance().begin();
+		}
+
+		~ActiveRun()
+		{
+			RunStatus::Instance().end();
+		}
+
+		ActiveRun(const ActiveRun&) = delete;
+		ActiveRun& operator=(const ActiveRun&) = delete;
 	};
 
 	///
@@ -163,8 +259,21 @@ namespace
 		{
 			if(this->saved != nullptr)
 			{
-				std::cout.flush();
-				std::cout.rdbuf(this->saved);
+				try
+				{
+					std::cout.flush();
+				}
+				catch(...)
+				{
+				}
+
+				try
+				{
+					std::cout.rdbuf(this->saved);
+				}
+				catch(...)
+				{
+				}
 			}
 		}
 
@@ -266,7 +375,7 @@ int celero::Run(int argc, char** argv, const char* benchmarkBuildType)
 	args.add<std::string>("label", 0, "A caller-supplied label, such as a source revision, recorded in JSON results.", false, "");
 	args.parse_check(argc, argv);
 
-	RunStatus::Instance().reset();
+	const ActiveRun activeRun;
 
 	celero::comparison::ComparisonOptions comparisonOptions;
 	comparisonOptions.alpha = args.get<double>("alpha");
@@ -363,16 +472,21 @@ int celero::Run(int argc, char** argv, const char* benchmarkBuildType)
 		RunDistribution(intArgument);
 	}
 
+	const auto groupName = args.get<std::string>("group");
+
+	if((groupName.empty() == false) && (celero::TestVector::Instance().containsGroup(groupName) == false))
+	{
+		std::cerr << "Error. The specified group \"" << groupName << "\" does not exist.\n";
+		return finish(celero::ExitCode::UsageError);
+	}
+
 	// Has a result output file been specified?
-	auto mustCloseFile = false;
 	auto argument = args.get<std::string>("outputTable");
 	if(argument.empty() == false)
 	{
 		std::cout << "Writing results to: " << argument << std::endl;
+		RunStatus::Instance().enableResultTable();
 		celero::ResultTable::Instance().setFileName(argument);
-
-		celero::AddExperimentResultCompleteFunction([](std::shared_ptr<celero::ExperimentResult> p) { celero::ResultTable::Instance().add(p); });
-		mustCloseFile = true;
 	}
 
 	// Has a result output file been specified?
@@ -381,8 +495,7 @@ int celero::Run(int argc, char** argv, const char* benchmarkBuildType)
 	{
 		std::cout << "Archiving results to: " << argument << std::endl;
 		celero::Archive::Instance().setFileName(argument);
-
-		celero::AddExperimentResultCompleteFunction([](std::shared_ptr<celero::ExperimentResult> p) { celero::Archive::Instance().add(p); });
+		RunStatus::Instance().enableArchive();
 	}
 
 	// Has a JUnit output file been specified?
@@ -391,8 +504,7 @@ int celero::Run(int argc, char** argv, const char* benchmarkBuildType)
 	{
 		std::cout << "Writing JUnit results to: " << argument << std::endl;
 		celero::JUnit::Instance().setFileName(argument);
-
-		celero::AddExperimentResultCompleteFunction([](std::shared_ptr<celero::ExperimentResult> p) { celero::JUnit::Instance().add(p); });
+		RunStatus::Instance().enableJUnit();
 	}
 
 	// Has a flag to catch exceptions or not been specified?
@@ -401,14 +513,18 @@ int celero::Run(int argc, char** argv, const char* benchmarkBuildType)
 		ExceptionSettings::SetCatchExceptions(args.get<bool>("catchExceptions"));
 	}
 
-	// Has a run group been specified?
-	argument = args.get<std::string>("group");
-
 	// Collect all user-defined fields
 	std::set<std::string> userDefinedFields;
 	auto collectFromExperiment = [&](std::shared_ptr<Experiment> e)
 	{
-		if(e == nullptr || e->getFactory() == nullptr)
+		if(e == nullptr)
+		{
+			return;
+		}
+
+		e->resetResults();
+
+		if(e->getFactory() == nullptr)
 		{
 			return;
 		}
@@ -421,7 +537,7 @@ int celero::Run(int argc, char** argv, const char* benchmarkBuildType)
 		}
 	};
 
-	auto collectFromBenchmark = [&](std::shared_ptr<Benchmark> bmark)
+	auto prepareBenchmark = [&](std::shared_ptr<Benchmark> bmark)
 	{
 		if(bmark->getBaseline() == nullptr)
 		{
@@ -443,22 +559,14 @@ int celero::Run(int argc, char** argv, const char* benchmarkBuildType)
 	// PrintConstants::ColumnWidth
 	auto maxGroupNameLength = size_t(15);
 
-	if(argument.empty() == false)
+	if(groupName.empty() == false)
 	{
-		if(celero::TestVector::Instance().containsGroup(argument))
-		{
-			auto bmark = celero::TestVector::Instance()[argument];
+		auto bmark = celero::TestVector::Instance()[groupName];
 
-			if(bmark != nullptr)
-			{
-				const auto groupNameLength = collectFromBenchmark(bmark);
-				maxGroupNameLength = std::max(maxGroupNameLength, groupNameLength);
-			}
-		}
-		else
+		if(bmark != nullptr)
 		{
-			std::cerr << "Error. The specified group \"" << argument << "\" does not exist.\n";
-			return finish(celero::ExitCode::UsageError);
+			const auto groupNameLength = prepareBenchmark(bmark);
+			maxGroupNameLength = std::max(maxGroupNameLength, groupNameLength);
 		}
 	}
 	else
@@ -469,7 +577,7 @@ int celero::Run(int argc, char** argv, const char* benchmarkBuildType)
 
 			if(bmark != nullptr)
 			{
-				const auto groupNameLength = collectFromBenchmark(bmark);
+				const auto groupNameLength = prepareBenchmark(bmark);
 				maxGroupNameLength = std::max(maxGroupNameLength, groupNameLength);
 			}
 		}
@@ -482,11 +590,13 @@ int celero::Run(int argc, char** argv, const char* benchmarkBuildType)
 	Printer::get().initialize(userDefinedFieldsOrder);
 	Printer::get().TableBanner(maxGroupNameLength);
 
+	RunStatus::Instance().activate();
+
 	const auto startTime = celero::timer::GetSystemTime();
 
-	if(argument.empty() == false)
+	if(groupName.empty() == false)
 	{
-		executor::Run(argument);
+		executor::Run(groupName);
 	}
 	else
 	{
@@ -494,11 +604,6 @@ int celero::Run(int argc, char** argv, const char* benchmarkBuildType)
 	}
 
 	const auto totalTime = celero::timer::ConvertSystemTime(celero::timer::GetSystemTime() - startTime);
-
-	if(mustCloseFile == true)
-	{
-		celero::ResultTable::Instance().closeFile();
-	}
 
 	// Final output.
 	auto hours = std::to_string(static_cast<int>(totalTime) / SecondsPerHour);

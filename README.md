@@ -65,8 +65,8 @@ Once Celero is added to your project, you can create dedicated benchmark project
 
 -   `-g` Use this option to run only one benchmark group out of all benchmarks contained within a test executable.
 -   `-t` Writes all results to a CSV file.  Very useful when using problem sets to graph performance.
--   `-j` Writes JUnit formatted XML output. To utilize JUnit output, benchmarks must use the `_TEST` version of the macros and specify an expected baseline multiple.  When the test exceeds this multiple, the JUnit output will indicate a failure.
--   `-a` Builds or updates an archive of historical results, tracking current, best, and worst results for each benchmark.
+-   `-j` Writes JUnit formatted XML output. To utilize JUnit output, benchmarks must use the `_TEST` version of the macros and specify an expected baseline multiple.  When the test exceeds this multiple, the JUnit output will indicate a failure. Each run writes a fresh report, also when it names the file an earlier run wrote.
+-   `-a` Builds or updates an archive of historical results, tracking current, best, and worst results for each benchmark. Each run loads the history stored in the named file and adds its own results; entries from an archive named by an earlier run in the same process are not carried over.
 -   `-d` (Experimental) builds a plot of four different sample sizes to investigate the distribution of sample results.
 -   `--json` Writes machine-readable results to the named file. With `-`, the JSON document is written to standard output, and everything else written to `std::cout` during the run, including by benchmark code, is redirected to standard error. Output written to standard output by other means, such as `printf`, is not redirected and corrupts the document. See [Machine-Readable Results](#machine-readable-results).
 -   `--label` Records a caller-supplied label, such as a source revision, in the JSON results.
@@ -75,6 +75,8 @@ Once Celero is added to your project, you can create dedicated benchmark project
 -   `--failOnSlower` Returns exit status 4 when any experiment is statistically slower than its baseline.
 -   `-e` Sets whether exceptions thrown by benchmark code are caught, recorded as a failure, and followed by the next benchmark: `1` (the default) or `0`.
 -   `-l` Lists the benchmark groups and exits.
+
+`-t`, `-j`, and `-a` apply only to the `celero::Run` call that names them. When a process calls `celero::Run` more than once, each call starts from fresh results and writes only to the files it names, and results that the process produces outside `celero::Run`, such as through `celero::executor`, reach only callbacks registered with `celero::AddExperimentResultCompleteFunction`.
 -   `-?` Prints the command line help and exits.
 
 #### Exit Status

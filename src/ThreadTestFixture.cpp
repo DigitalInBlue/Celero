@@ -21,17 +21,50 @@
 #include <assert.h>
 #include <celero/PimplImpl.h>
 #include <algorithm>
-#include <future>
 #include <iostream>
+#include <system_error>
+#include <thread>
+#include <vector>
 
 using namespace celero;
 
 class ThreadTestFixture::Impl
 {
 public:
+	~Impl()
+	{
+		try
+		{
+			this->joinThreads();
+		}
+		catch(...)
+		{
+		}
+	}
+
+	void joinThreads()
+	{
+		for(auto& t : this->threads)
+		{
+			if(t.joinable() == true)
+			{
+				try
+				{
+					t.join();
+				}
+				catch(std::system_error& e)
+				{
+					std::cerr << "ERROR: Exception. Error Code: " << e.code() << ", " << e.what() << "\n";
+				}
+			}
+		}
+
+		this->threads.clear();
+	}
+
 	static thread_local uint64_t currentCallId;
 	static thread_local uint64_t currentThreadId;
-	std::vector<std::future<void>> futures;
+	std::vector<std::thread> threads;
 };
 
 thread_local uint64_t ThreadTestFixture::Impl::currentCallId = 0;
@@ -53,16 +86,20 @@ void ThreadTestFixture::startThreads(uint64_t threads, uint64_t iterations)
 	{
 		try
 		{
-			this->pimpl->futures.push_back(
-				// std::async(std::launch::deferred,
-				std::async(std::launch::async, [this, i, iterationsPerThread]() {
+			this->pimpl->threads.emplace_back([this, i, iterationsPerThread]() {
+				try
+				{
 					this->pimpl->currentThreadId = i + 1;
 					for(auto threadIterationCounter = size_t(0); threadIterationCounter < iterationsPerThread;)
 					{
 						this->pimpl->currentCallId = ++threadIterationCounter;
 						this->UserBenchmark();
 					}
-				}));
+				}
+				catch(...)
+				{
+				}
+			});
 		}
 		catch(std::system_error& e)
 		{
@@ -73,22 +110,7 @@ void ThreadTestFixture::startThreads(uint64_t threads, uint64_t iterations)
 
 void ThreadTestFixture::stopThreads()
 {
-	// This part will be more effective after
-	// wait_for_all() will be avaliable for futures!
-	for(auto& f : this->pimpl->futures)
-	{
-		if(f.valid() == true)
-		{
-			try
-			{
-				f.wait();
-			}
-			catch(std::system_error& e)
-			{
-				std::cerr << "ERROR: Exception. Error Code: " << e.code() << ", " << e.what() << "\n";
-			}
-		}
-	};
+	this->pimpl->joinThreads();
 }
 
 uint64_t ThreadTestFixture::run(uint64_t threads, uint64_t calls, const celero::TestFixture::ExperimentValue* const experimentValue)

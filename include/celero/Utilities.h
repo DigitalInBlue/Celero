@@ -106,7 +106,7 @@ namespace celero
 			// This forces the value to never be optimized away
 			// by taking a reference then using it.
 			const auto* p = &x;
-			putchar(*reinterpret_cast<const char*>(p));
+			fwrite(reinterpret_cast<const char*>(p), 1, 1, stdout);
 
 			// If we do get here, kick out because something has gone wrong.
 			std::abort();

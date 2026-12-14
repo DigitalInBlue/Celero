@@ -47,6 +47,9 @@ namespace celero
 		///
 		/// Gets a pointer to the owning experiment.
 		///
+		/// The pointer is borrowed, not owned: holding this result does not keep its Experiment alive. It must not be
+		/// dereferenced after that Experiment, or the Benchmark that owns it, is destroyed.
+		///
 		Experiment* getExperiment() const;
 
 		///
